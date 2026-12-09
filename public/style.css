@@ -134,6 +134,10 @@ dialog .row h2.grow { margin: 0; }
 #form-user input[name=initials] { width: 5em; }
 .row.wrap { flex-wrap: wrap; }
 td.nowrap, .nowrap { white-space: nowrap; }
+#log-q { flex: 0 1 20em; }
+#log-who { width: auto; }
+.log-scroll { max-height: 26rem; overflow: auto; margin-top: .8rem; }
+.log-scroll thead th { position: sticky; top: 0; z-index: 1; }
 
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
 

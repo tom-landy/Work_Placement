@@ -615,8 +615,7 @@ function render() {
   if (view === 'overview') renderDashboard();
   if (view === 'students') renderStudents();
   if (view === 'employers') renderEmployers();
-  if (view === 'settings') { renderSettings(); renderUsers(); }
-  if (view === 'log') renderLog();
+  if (view === 'settings') { renderSettings(); renderUsers(); renderLog(); }
   paint();
 }
 // Colours and widths are set through the CSSOM because the CSP forbids inline style attributes.
@@ -705,6 +704,14 @@ function renderDashboard() {
   for (const { e, i } of due) items.push(`<li class="lv-contact"><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: contact due${i.last ? ` (last ${esc(fmtDate(i.last, true))})` : ' (never contacted)'}</button>
       <button class="small-btn" data-log="${esc(e.id)}">Contacted today</button></li>`);
   const yearAgoISO = addDays(today, -365), soonISO = addDays(today, 14);
+  // One line per employer whose H&S / insurance check is missing or old (for students currently arranged with them)
+  const hsDue = new Map();
+  for (const s of list) {
+    const e = s.status === 'Arranged' && employer(s.employerId);
+    if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) (hsDue.get(e) || hsDue.set(e, []).get(e)).push(nameOf(s));
+  }
+  for (const [e, names] of hsDue) items.push(`<li class="lv-admin"><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: H&amp;S / insurance check ${e.hsChecked ? `last done ${esc(fmtDate(e.hsChecked, true))}` : 'not recorded'} (${esc(names.join(', '))})</button>
+      <button class="small-btn" data-hs="${esc(e.id)}">Confirmed today</button></li>`);
   for (const s of list) {
     const name = nameOf(s), h = H.get(s.id), deadline = cls(s.classId)?.deadline;
     const add = (t, lv = 'admin') => items.push(`<li class="lv-${lv}"><button class="link" data-id="${esc(s.id)}">${esc(name)}: ${esc(t)}</button></li>`);
@@ -713,8 +720,6 @@ function renderDashboard() {
       if (!s.startDate || !s.days?.length || !+s.hoursPerDay) add('start date, days or hours missing');
       if (!s.parentConsent) add('placement agreement not signed');
       if (!s.riskAssessment) add('risk assessment not done');
-      const e = employer(s.employerId);
-      if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) add(`${e.name} H&S / insurance check missing or over a year old`);
       if (h.ready && h.endShort > 0) add(`ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} h short of ${h.target}`, 'crit');
       else if (h.ready && deadline && h.finish && h.finish > deadline) add(`reaches ${h.target} h on ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`, 'crit');
       if (h.complete) add(`should have reached ${h.target} h. Check timesheets and mark Completed`, 'good');
@@ -739,6 +744,12 @@ function renderDashboard() {
   $$('#alerts [data-id]').forEach(b => b.onclick = () => editStudent(b.dataset.id));
   $$('#alerts [data-emp]').forEach(b => b.onclick = () => editEmployer(b.dataset.emp));
   $$('#alerts [data-cls]').forEach(b => b.onclick = () => goStudents('No placement', b.dataset.cls));
+  $$('#alerts [data-hs]').forEach(b => b.onclick = () => {
+    const e = employer(b.dataset.hs);
+    e.hsChecked = today;
+    changed();
+    toast(`${e.name}: H&S / insurance check recorded as ${fmtDate(today, true)}.`);
+  });
   $$('#alerts [data-log]').forEach(b => b.onclick = () => {
     const note = prompt('Contacted today. Any note? (optional)', '');
     if (note === null) return;

@@ -77,7 +77,6 @@
       <button data-view="students">Students</button>
       <button data-view="employers">Employers</button>
       <button data-view="settings">Settings &amp; backup</button>
-      <button data-view="log">Change log</button>
     </nav>
     <span id="save-status" class="status"></span>
     <span id="who" class="who"></span>
@@ -186,11 +185,21 @@
         </form>
       </div>
 
+      <h2>Change log</h2>
+      <div class="card">
+        <div class="row">
+          <input id="log-q" type="search" placeholder="Filter">
+          <select id="log-who"></select>
+          <button id="btn-log-csv">Export CSV</button>
+        </div>
+        <div id="log-table" class="table-wrap log-scroll"></div>
+      </div>
+
       <h2>Saving &amp; backup</h2>
       <div class="card">
         <p>Data folder: <strong id="s-folder"></strong></p>
         <p id="s-backups" class="muted"></p>
-        <p class="muted">Every change writes the encrypted data file, a timestamped copy in <code>backups\</code> and a daily copy in <code>daily\</code>. If the folder is in OneDrive, each of those is also uploaded and versioned.</p>
+        <p class="muted">Every change writes the encrypted data file, a timestamped copy in <code>backups\</code> and a daily copy in <code>daily\</code>. If the folder is on a shared drive or OneDrive, those copies are covered by its own backups too.</p>
         <div class="row">
           <button id="btn-export-enc">Download encrypted backup</button>
           <button id="btn-restore">Restore from backup file…</button>
@@ -220,16 +229,6 @@
         <p>Delete student records you no longer need, in line with the college's retention schedule. Backups in the folder still hold old data until they are pruned or deleted by hand.</p>
         <button id="btn-wipe-students" class="danger">Delete ALL student records…</button>
       </div>
-    </section>
-
-    <section id="view-log" class="view" hidden>
-      <div class="toolbar">
-        <h2 class="grow">Change log</h2>
-        <input id="log-q" type="search" placeholder="Filter">
-        <select id="log-who"></select>
-        <button id="btn-log-csv">Export CSV</button>
-      </div>
-      <div class="card"><div id="log-table" class="table-wrap"></div></div>
     </section>
   </main>
 </div>
