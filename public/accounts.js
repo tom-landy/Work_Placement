@@ -37,11 +37,11 @@ const STUDENT_LABELS = {
   status: 'stage', employerId: 'employer', startDate: 'start date', endDate: 'end date', days: 'days', hoursPerDay: 'hours per day',
   priorHours: 'earlier hours', confirmedHours: 'confirmed hours', confirmedOn: 'confirmed on', supervisor: 'supervisor',
   supervisorPhone: 'supervisor phone', supervisorEmail: 'supervisor email',
-  parentConsent: 'agreement signed', notes: 'notes', absences: 'absences', extraDays: 'extra days',
+  parentConsent: 'agreement signed', notes: 'notes', absences: 'days out', extraDays: 'extra days',
 };
 const EMPLOYER_LABELS = { name: 'name', sector: 'sector', address: 'address', postcode: 'postcode', contact: 'contact', phone: 'phone', email: 'email', notes: 'notes', contacts: 'contact log' };
 const CLASS_LABELS = { name: 'name', colour: 'colour', targetHours: 'hours required', deadline: 'deadline' };
-const SETTING_LABELS = { targetHours: 'hours required', contactMonths: 'contact reminder months', sickAllowance: 'sick hours allowed', holidays: 'other days off' };
+const SETTING_LABELS = { targetHours: 'hours required', contactMonths: 'contact reminder months', holidays: 'other days off' };
 const IGNORE_KEYS = new Set(['id', 'created', 'updated']);
 const blankish = v => v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && !v.length) ? null
   : typeof v === 'string' && v.trim() !== '' && !isNaN(v) ? Number(v) : v;   // '7' and 7 are the same
@@ -59,7 +59,7 @@ function describeField(labels, k, a, b, ctx) {
     return { l, d: n > 0 ? `${n} added` : n < 0 ? `${-n} removed` : 'edited' };
   }
   if (k === 'notes' || k === 'address') return { l };   // no free text in the log
-  if (['startDate', 'endDate', 'hoursPerDay', 'priorHours', 'confirmedHours', 'targetHours', 'contactMonths', 'sickAllowance', 'deadline'].includes(k))
+  if (['startDate', 'endDate', 'hoursPerDay', 'priorHours', 'confirmedHours', 'targetHours', 'contactMonths', 'deadline'].includes(k))
     return { l, d: `${shown(a)} → ${shown(b)}` };
   return { l };
 }

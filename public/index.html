@@ -146,7 +146,6 @@
         <form id="form-rules" class="row">
           <label class="inline">Hours required <input type="number" name="targetHours" min="1" step="1" required></label>
           <label class="inline">Contact employers every <input type="number" name="contactMonths" min="1" max="12" step="1" required> months</label>
-          <label class="inline">Sick hours that still count <input type="number" name="sickAllowance" min="0" step="1" class="w6" required></label>
           <button class="primary">Save</button>
         </form>
       </div>
@@ -284,20 +283,19 @@
     </div>
     <div class="stu-right">
       <div class="absences">
-        <div class="row"><h3 id="absence-h" class="grow">Attendance</h3><button type="button" id="abs-sick-today" class="small-btn">Sick today</button></div>
-        <p class="muted small">Every placement day counts as worked unless you change it. Click a day to cycle it: <span class="att-key worked">✓</span> worked, <span class="att-key sick">S</span> sick, <span class="att-key absent">✗</span> absent. Click any other day to add an <span class="att-key extra">+</span> extra day.</p>
+        <div class="row"><h3 id="absence-h" class="grow">Attendance</h3><button type="button" id="abs-sick-today" class="small-btn">Out today</button></div>
+        <p class="muted small">Every placement day counts as worked unless you change it. Click a day to switch it between <span class="att-key worked">✓</span> attended and <span class="att-key absent">✗</span> out. Click any other day to add an <span class="att-key extra">+</span> extra day.</p>
         <div id="att-cal" class="att-cal"></div>
         <p id="abs-summary" class="muted small"></p>
-        <details class="part-day"><summary>Part-day absence (e.g. left at lunchtime)</summary>
+        <details class="part-day"><summary>Part day out (e.g. left at lunchtime)</summary>
         <div class="row">
           <input type="date" id="abs-date" aria-label="Absence date">
-          <select id="abs-type" aria-label="Absence type"><option>Sick</option><option>Other absence</option></select>
-          <input type="number" id="abs-hours" min="0.25" max="12" step="0.25" class="w6" aria-label="Hours missed" placeholder="Hours">
-          <button type="button" id="abs-add">Add absence</button>
+          <input type="number" id="abs-hours" min="0.25" max="12" step="0.25" class="w6" aria-label="Hours missed" placeholder="Hours out">
+          <button type="button" id="abs-add">Add</button>
         </div>
         <ul id="abs-list" class="log"></ul>
         </details>
-        <small class="muted">Record the date and hours only, not the reason for illness.</small>
+        <small class="muted">Record the date and hours only, not the reason.</small>
       </div>
     </div>
     </div>

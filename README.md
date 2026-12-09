@@ -12,12 +12,12 @@ For each student it records the employer, which days they attend, hours per day 
 - **Placements table:** expected hours to date with a progress bar, projected date the target is reached, employer contact details and when they were last contacted.
 - **Progress by class** bars and a **stage board** (No placement yet, Arranged, On placement, Completed), with a coloured bar on each card showing the class. Set class colours in Settings > Classes. When a student leaves, open them and press Delete. "On placement" is automatic once the start date passes.
 
-## Moving students and recording sickness
+## Moving students and recording days out
 
 - **Drag a card** on the stage board to another column to change the stage. A message offers Undo. Cards in Arranged or On placement show **Complete details** until employer, start date, days and hours are filled in.
 - Dropping on **On placement** sets the start date to today if there isn't one (or asks before moving a future start date). Dragging back to **Arranged** asks before clearing the start date.
-- **Attendance calendar:** open a student to see every month of their placement up to today. Each placement day counts as worked unless you change it, so you can fill it in after the fact. Click a day to cycle it: worked → sick → absent → worked. Click a day they don't normally attend (including a bank holiday) to add it as an extra day worked. Use **Part-day absence** for an afternoon off.
-- **Sickness:** press **Mark sick today**, or click the day in the calendar. Up to 35 sick hours still count towards the target (DfE guidance, changeable in Settings). Sick hours over that, and other absences, are taken off expected hours and push the finish date back. Record the date and hours only, not the illness.
+- **Attendance calendar:** open a student to see every month of their placement up to today. Each placement day counts as worked unless you change it, so you can fill it in after the fact. Click a day to switch it between green (attended) and red (out). Click a day they don't normally attend (including a bank holiday) to add it as an extra day worked. Use **Part day out** for an afternoon off.
+- **Days out:** click the day in the calendar, or press **Out today**. Hours out are taken off the hours to date and push the finish date back. (DfE guidance lets up to 35 hours of absence count towards the target; the app doesn't apply that, so its figures are on the cautious side.) Record the date only, not the reason.
 
 ## Importing the coordinator's tracker sheet
 
