@@ -9,18 +9,18 @@ const KEEP_DAILY_BACKUPS = 400;         // daily\   : one per day
 const DEFAULT_SETTINGS = { targetHours: 315, contactMonths: 3, sickAllowance: 35, holidays: [] };
 
 // Stored stages. "On placement" is worked out (Arranged + start date reached), not stored.
-const STATUSES = ['No placement', 'Arranged', 'Completed', 'Withdrawn'];
+const STATUSES = ['No placement', 'Arranged', 'Completed'];
 const STAGES = [
   { key: 'No placement', label: 'No placement yet', colour: '#d98b00' },
   { key: 'Arranged',     label: 'Arranged, not started', colour: '#7a55d1' },
   { key: 'On placement', label: 'On placement', colour: '#0f6b3a' },
   { key: 'Completed',    label: 'Completed', colour: '#2456c9' },
-  { key: 'Withdrawn',    label: 'Withdrawn', colour: '#b3261e' },
 ];
-const LEGACY_STATUS = { 'Not started': 'No placement', 'Searching': 'No placement', 'Employer contacted': 'No placement', 'Awaiting paperwork': 'No placement', 'Confirmed': 'Arranged' };
+const LEGACY_STATUS = { 'Withdrawn': 'No placement', 'Not started': 'No placement', 'Searching': 'No placement', 'Employer contacted': 'No placement', 'Awaiting paperwork': 'No placement', 'Confirmed': 'Arranged' };
 const COLOUR = Object.fromEntries(STAGES.map(s => [s.key, s.colour]));
 const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.key, s.label]));
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CLASS_PALETTE = ['#2456c9', '#d14d72', '#0f8b8d', '#e07b00', '#7a55d1', '#5b8c2a', '#8a5a2b', '#3d4f7c', '#c2185b', '#00897b'];
 
 /* ---------- State (memory only) ---------- */
 let dir = null, key = null, salt = null, kdfIter = KDF_ITERATIONS, db = null;
@@ -258,6 +258,7 @@ function migrate(d) {
   d.classes ??= []; d.students ??= []; d.employers ??= [];
   d.settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
   for (const e of d.employers) e.contacts ??= [];
+  ensureClassColours(d);
   for (const st of d.students) {
     st.days ??= [];
     st.absences ??= [];
@@ -268,6 +269,15 @@ function migrate(d) {
   return d;
 }
 const cls = id => db.classes.find(c => c.id === id);
+const classColour = id => cls(id)?.colour || '#b9c0cc';
+// Give every class a colour; new classes get the first palette colour not already used.
+function ensureClassColours(d = db) {
+  for (const c of d.classes) {
+    if (c.colour) continue;
+    const used = new Set(d.classes.map(x => x.colour).filter(Boolean));
+    c.colour = CLASS_PALETTE.find(p => !used.has(p)) || CLASS_PALETTE[d.classes.indexOf(c) % CLASS_PALETTE.length];
+  }
+}
 const className = id => cls(id)?.name ?? '—';
 const employer = id => db.employers.find(e => e.id === id);
 const targetFor = s => +(cls(s.classId)?.targetHours) || +db.settings.targetHours || 315;
@@ -402,6 +412,7 @@ function classOptions(sel, allLabel) {
 
 function render() {
   if (!db) return;
+  ensureClassColours();
   classOptions($('#d-class'), 'All classes');
   classOptions($('#f-class'), 'All classes');
   if (view === 'overview') renderDashboard();
@@ -413,6 +424,7 @@ function render() {
 // Colours and widths are set through the CSSOM because the CSP forbids inline style attributes.
 function paint() {
   $$('[data-c]').forEach(el => el.style.setProperty('--c', el.dataset.c));
+  $$('[data-cc]').forEach(el => el.style.setProperty('--cc', el.dataset.cc));
   $$('[data-pct]').forEach(el => el.style.width = el.dataset.pct + '%');
   $$('[data-flex]').forEach(el => el.style.flex = el.dataset.flex);
 }
@@ -433,7 +445,7 @@ function renderDashboard() {
   const today = todayISO();
   const c = $('#d-class').value;
   const all = db.students.filter(s => !c || s.classId === c);
-  const list = all.filter(s => s.status !== 'Withdrawn');
+  const list = all;
   $('#dash-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const targets = [...new Set(list.map(targetFor))];
   $('#target-note').textContent = targets.length === 1 ? `· ${targets[0]} hours required` : '';
@@ -479,7 +491,7 @@ function renderDashboard() {
         : h.finish ? (h.finish <= today ? 'Target reached' : `${h.target} by ${esc(fmtDate(h.finish, true))}`)
         : `<span class="error">${fmtHours(h.endShort ?? 0)} h short at end date</span>`;
       return `<tr class="click" data-id="${esc(s.id)}">
-        <td>${esc(nameOf(s))}<br><small class="muted">${esc(className(s.classId))}</small></td>
+        <td class="cbar" data-cc="${esc(classColour(s.classId))}">${esc(nameOf(s))}<br><small class="muted">${esc(className(s.classId))}</small></td>
         <td>${esc(e?.name ?? '—')}${e ? `<br><small class="muted">${esc([e.contact, e.phone].filter(Boolean).join(' · '))}</small>` : ''}</td>
         <td>${esc(daysText(s)) || '—'}${+s.hoursPerDay ? `<br><small class="muted">${fmtHours(+s.hoursPerDay)} h a day</small>` : ''}</td>
         <td>${started ? `<span class="muted">Starts ${esc(fmtDate(s.startDate))}</span>` : esc(fmtDate(s.startDate, true)) || '—'}</td>
@@ -544,7 +556,7 @@ function renderDashboard() {
     const placed = (cc['On placement'] || 0) + (cc['Arranged'] || 0) + (cc['Completed'] || 0);
     const segs = STAGES.filter(st => cc[st.key]).map(st =>
       `<div title="${esc(st.label)}: ${cc[st.key]}" data-stage="${esc(st.key)}" data-flex="${cc[st.key]}" data-c="${st.colour}">${cc[st.key]}</div>`).join('');
-    return `<div class="bar-row" data-class="${esc(k.id)}"><span class="label">${esc(k.name)}</span>
+    return `<div class="bar-row" data-class="${esc(k.id)}"><span class="label cbar" data-cc="${esc(k.colour)}">${esc(k.name)}</span>
       <div class="bar">${segs}</div><span class="num">${placed}/${ss.length} placed</span></div>`;
   }).join('') : '<p class="muted">Import students to see progress by class.</p>';
   $$('#class-bars .bar-row').forEach(row => {
@@ -554,6 +566,8 @@ function renderDashboard() {
   $('#legend').innerHTML = STAGES.map(s => `<span><i data-c="${s.colour}"></i>${esc(s.label)}</span>`).join('');
 
   // Stage board: drag cards between columns to change stage
+  $('#class-legend').innerHTML = (c ? db.classes.filter(x => x.id === c) : db.classes)
+    .map(k => `<span><i data-c="${esc(k.colour)}"></i>${esc(k.name)}</span>`).join('');
   const showClass = !c && db.classes.length > 1;
   $('#board').innerHTML = STAGES.map(st => {
     const ss = all.filter(s => stageOf(s, today) === st.key).sort(sortByName);
@@ -563,7 +577,7 @@ function renderDashboard() {
         const sub = [showClass && className(s.classId), e?.name, st.key === 'On placement' && h.ready && `${fmtHours(h.expected)}/${h.target} h`,
           st.key === 'Arranged' && s.startDate && `starts ${fmtDate(s.startDate)}`].filter(Boolean).join(' · ');
         const todo = s.status === 'Arranged' ? missingDetails(s) : [];
-        return `<div class="chip${todo.length ? ' todo' : ''}" draggable="true" tabindex="0" role="button" data-id="${esc(s.id)}">${esc(nameOf(s))}${sub ? `<small>${esc(sub)}</small>` : ''}${
+        return `<div class="chip" data-cc="${esc(classColour(s.classId))}" draggable="true" tabindex="0" role="button" data-id="${esc(s.id)}">${esc(nameOf(s))}${sub ? `<small>${esc(sub)}</small>` : ''}${
           todo.length ? `<button class="complete" data-complete="${esc(s.id)}" title="Missing: ${esc(todo.join(', '))}">Complete details</button>` : ''}</div>`;
       }).join('') || '<p class="drop-hint">Drop here</p>'}</div></div>`;
   }).join('');
@@ -593,7 +607,6 @@ function moveStudent(id, target) {
   if (stageOf(s, today) === target) return;
   const before = { status: s.status, startDate: s.startDate };
   const name = nameOf(s);
-  if (target === 'Withdrawn' && !confirm(`Mark ${name} as withdrawn?`)) return;
   if (target === 'On placement') {
     if (s.startDate && s.startDate > today && !confirm(`${name} is due to start ${fmtDate(s.startDate, true)}. Change the start date to today?`)) return;
     if (!s.startDate || s.startDate > today) s.startDate = today;
@@ -673,7 +686,7 @@ function renderStudents() {
   el.innerHTML = `<table><thead><tr><th>Name</th><th>Student no.</th><th>Class</th><th>Stage</th><th>Employer</th><th>Attends</th><th class="num">Hours</th><th>Risk ass.</th><th>Agreement</th></tr></thead><tbody>${
     list.map(s => {
       const st = stageOf(s, today), h = hoursFor(s, today);
-      return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(nameOf(s))}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
+      return `<tr class="click" data-id="${esc(s.id)}"><td class="cbar" data-cc="${esc(classColour(s.classId))}">${esc(nameOf(s))}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
       <td><span class="pill" data-c="${COLOUR[st]}">${esc(STAGE_LABEL[st])}</span></td><td>${esc(employer(s.employerId)?.name ?? '')}</td>
       <td>${esc(daysText(s))}</td><td class="num">${h.ready || h.prior ? `${fmtHours(h.expected)} / ${h.target}` : ''}</td>
       <td>${tick(s.riskAssessment)}</td><td>${tick(s.parentConsent)}</td></tr>`;
@@ -765,7 +778,7 @@ function editStudent(id, focus) {
 
   $('[data-delete]', form).hidden = !existing;
   $('[data-delete]', form).onclick = () => {
-    if (!confirm(`Delete ${nameOf(existing)}? This cannot be undone (except from a backup).`)) return;
+    if (!confirm(`Delete ${nameOf(existing)}? Use this when a student leaves or withdraws. The record is removed now; copies in the backups folder age out over time.`)) return;
     db.students = db.students.filter(s => s.id !== id);
     dlg.close('deleted'); changed();
   };
@@ -923,7 +936,7 @@ function renderEmployers() {
   const yearAgoISO = addDays(today, -365);
   el.innerHTML = `<table><thead><tr><th>Employer</th><th>Contact</th><th>Phone / email</th><th>Last contacted</th><th>Next due</th><th>H&amp;S checked</th><th class="num">Students</th></tr></thead><tbody>${
     list.map(e => {
-      const n = db.students.filter(s => s.employerId === e.id && s.status !== 'Withdrawn').length;
+      const n = db.students.filter(s => s.employerId === e.id).length;
       const ci = contactInfo(e, today), lc = lastContact(e);
       const hs = e.hsChecked ? (e.hsChecked < yearAgoISO ? `<span class="warn">${esc(fmtDate(e.hsChecked, true))} (old)</span>` : esc(fmtDate(e.hsChecked, true))) : '<span class="warn">Not recorded</span>';
       return `<tr class="click" data-id="${esc(e.id)}"><td>${esc(e.name)}<br><small class="muted">${esc(e.sector)}</small></td><td>${esc(e.contact)}</td>
@@ -997,15 +1010,16 @@ function renderSettings() {
   $$('[data-hdel]').forEach(b => b.onclick = () => { db.settings.holidays = db.settings.holidays.filter(h => h.id !== b.dataset.hdel); changed(); });
 
   const el = $('#classes-table');
-  el.innerHTML = db.classes.length ? `<table><thead><tr><th>Class</th><th>Hours required</th><th>Hours due by</th><th class="num">Students</th><th></th></tr></thead><tbody>${
+  el.innerHTML = db.classes.length ? `<table><thead><tr><th>Colour</th><th>Class</th><th>Hours required</th><th>Hours due by</th><th class="num">Students</th><th></th></tr></thead><tbody>${
     [...db.classes].sort((a, b) => a.name.localeCompare(b.name)).map(c =>
-      `<tr><td>${esc(c.name)}</td>
+      `<tr><td><input type="color" class="swatch" data-colour="${esc(c.id)}" value="${esc(c.colour)}" title="Class colour"></td><td>${esc(c.name)}</td>
       <td><input type="number" min="1" step="1" class="w6" data-target="${esc(c.id)}" value="${esc(c.targetHours ?? '')}" placeholder="${esc(db.settings.targetHours)}"></td>
       <td><input type="date" class="w10" data-deadline="${esc(c.id)}" value="${esc(c.deadline ?? '')}"></td>
       <td class="num">${db.students.filter(s => s.classId === c.id).length}</td>
       <td class="num"><button data-rename="${esc(c.id)}">Rename</button> <button class="danger" data-del="${esc(c.id)}">Delete</button></td></tr>`).join('')
   }</tbody></table><p class="muted small">Leave hours blank to use the default (${esc(db.settings.targetHours)}). Early Years Educator needs 750 and Dental Nursing 600.</p>` : '<p class="muted">No classes yet.</p>';
   $$('[data-target]', el).forEach(i => i.onchange = () => { const c = cls(i.dataset.target); if (i.value) c.targetHours = +i.value; else delete c.targetHours; changed(); });
+  $$('[data-colour]', el).forEach(i => i.onchange = () => { cls(i.dataset.colour).colour = i.value; changed(); });
   $$('[data-deadline]', el).forEach(i => i.onchange = () => { cls(i.dataset.deadline).deadline = i.value; changed(); });
   $$('[data-rename]', el).forEach(b => b.onclick = () => {
     const c = cls(b.dataset.rename);

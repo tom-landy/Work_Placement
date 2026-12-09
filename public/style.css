@@ -140,10 +140,9 @@ dialog h3 { margin: .4em 0 0; }
 .alerts .small-btn { display: block; margin-top: .3em; }
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
 
-.chip:hover { border-color: #b9c0cc; }
+.chip:hover { border-color: #b9c0cc; border-left-color: var(--cc, #b9c0cc); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
 .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .chip.dragging { opacity: .4; }
-.chip.todo { border-left: 3px solid var(--warn); }
 .chip .complete { display: block; margin-top: .35em; padding: .15em .5em; font-size: .78rem; background: #fff7e6; border-color: #f0d199; color: #7a4d00; }
 .board.drag-on .col { outline: 2px dashed #c3cad6; outline-offset: -2px; }
 .board .col.over { outline: 2px solid var(--c); background: #e3e8f0; }
@@ -156,3 +155,12 @@ dialog h3 { margin: .4em 0 0; }
 .absences { border-top: 1px solid var(--line); padding-top: .6em; display: flex; flex-direction: column; gap: .5em; }
 .absences .row input[type=date], .absences .row select { width: auto; }
 dialog .row h2.grow { margin: 0; }
+
+/* Class colour bars */
+.chip { border-left: 5px solid var(--cc, #b9c0cc); }
+td.cbar { box-shadow: inset 4px 0 0 var(--cc, transparent); padding-left: 1em; }
+.bar-row .label.cbar { border-left: 4px solid var(--cc, transparent); padding-left: .45em; }
+.board-head { margin: 1.4em 0 .6em; }
+.board-head h3 { margin: 0; }
+.board-head .legend { margin: 0; }
+input.swatch { width: 2.6em; height: 2em; padding: .1em; cursor: pointer; }

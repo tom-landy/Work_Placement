@@ -10,7 +10,7 @@ For each student it records the employer, which days they attend, hours per day 
 - **Employer contacts due:** employers with students on placement whose last contact was 3+ months ago (or never, counted from the placement start). "Contacted today" logs it. "Add reminders to Outlook" downloads a calendar file with one reminder per employer. It holds employer names and contact details only, no student data. Download it again after logging contacts; Outlook updates the existing reminders.
 - **Needs attention:** missing agreement or risk assessment, employer H&S check over a year old, won't reach hours before the end date or deadline, confirmed timesheet hours well behind expected, starting soon but not confirmed.
 - **Placements table:** expected hours to date with a progress bar, projected date the target is reached, employer contact details and when they were last contacted.
-- **Progress by class** bars and a **stage board** (No placement yet, Arranged, On placement, Completed). "On placement" is automatic once the start date passes.
+- **Progress by class** bars and a **stage board** (No placement yet, Arranged, On placement, Completed), with a coloured bar on each card showing the class. Set class colours in Settings > Classes. When a student leaves, open them and press Delete. "On placement" is automatic once the start date passes.
 
 ## Moving students and recording sickness
 
