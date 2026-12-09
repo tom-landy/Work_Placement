@@ -2,12 +2,13 @@
 
 /* ---------- Config ---------- */
 const DATA_FILE = 'placements.enc.json';
-const KDF_ITERATIONS = 600000;          // PBKDF2-SHA256, OWASP 2023 guidance
+const KDF_ITERATIONS = 600000;          // PBKDF2-SHA256
 const IDLE_LOCK_MS = 10 * 60 * 1000;    // auto-lock after 10 minutes idle
 const KEEP_CHANGE_BACKUPS = 200;        // backups\ : one per save
 const KEEP_DAILY_BACKUPS = 400;         // daily\   : one per day
+const DEFAULT_SETTINGS = { targetHours: 315, contactMonths: 3, holidays: [] };
 
-// Stored statuses. "On placement" is not stored: it is Confirmed + today within the dates.
+// Stored stages. "Attending" is worked out, not stored.
 const STATUSES = ['Not started', 'Searching', 'Employer contacted', 'Awaiting paperwork', 'Confirmed', 'Completed', 'Withdrawn'];
 const STAGES = [
   { key: 'Not started',        colour: '#8d96a7' },
@@ -15,32 +16,39 @@ const STAGES = [
   { key: 'Employer contacted', colour: '#c26a1b' },
   { key: 'Awaiting paperwork', colour: '#7a55d1' },
   { key: 'Confirmed',          colour: '#2a8a57' },
-  { key: 'On placement',       colour: '#0f6b3a' },
+  { key: 'Attending',          colour: '#0f6b3a' },
   { key: 'Completed',          colour: '#2456c9' },
   { key: 'Withdrawn',          colour: '#b3261e' },
 ];
 const COLOUR = Object.fromEntries(STAGES.map(s => [s.key, s.colour]));
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /* ---------- State (memory only) ---------- */
-let dir = null;        // FileSystemDirectoryHandle for the data folder
-let key = null;        // AES-GCM CryptoKey, non-extractable
-let salt = null;
-let kdfIter = KDF_ITERATIONS;
-let db = null;         // decrypted data
-let dirty = false;
-let saveTimer = null;
-let saveChain = Promise.resolve();
-let idleTimer = null;
-let lastSaved = null;
+let dir = null, key = null, salt = null, kdfIter = KDF_ITERATIONS, db = null;
+let dirty = false, saveTimer = null, saveChain = Promise.resolve(), idleTimer = null, lastSaved = null;
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => crypto.randomUUID();
-const todayISO = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
-const fmtDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
 
-/* ---------- Handle storage (IndexedDB holds only the folder handle, never pupil data) ---------- */
+/* ---------- Dates (local, YYYY-MM-DD strings) ---------- */
+const pad = n => String(n).padStart(2, '0');
+const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const todayISO = () => isoOf(new Date());
+const addDays = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d); };
+const addMonths = (iso, n) => {
+  const d = dateOf(iso), day = d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return isoOf(d);
+};
+const daysBetween = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 864e5);
+const fmtDate = (iso, year = false) => iso ? dateOf(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }) : '';
+const fmtHours = n => (Math.round(n * 10) / 10).toLocaleString('en-GB');
+
+/* ---------- Handle storage (IndexedDB holds only the folder handle, never student data) ---------- */
 function idb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open('wp-handles', 1);
@@ -100,13 +108,10 @@ async function writeText(d, name, text) {
   await w.write(text);
   await w.close();
 }
-async function listBackups(d) {
+async function prune(d, keep) {
   const names = [];
   for await (const [name, h] of d.entries()) if (h.kind === 'file' && name.startsWith('placements-')) names.push(name);
-  return names.sort();
-}
-async function prune(d, keep) {
-  const names = await listBackups(d);
+  names.sort();
   for (const n of names.slice(0, Math.max(0, names.length - keep))) await d.removeEntry(n);
   return Math.min(names.length, keep);
 }
@@ -150,8 +155,7 @@ async function doSave() {
   const nD = await prune(daily, KEEP_DAILY_BACKUPS);
   lastSaved = now;
   setStatus('Saved to folder ' + now.toLocaleTimeString('en-GB'), 'ok');
-  const sb = $('#s-backups');
-  if (sb) sb.textContent = `${nB} change backups and ${nD} daily backups in the folder. Last saved ${now.toLocaleString('en-GB')}.`;
+  $('#s-backups').textContent = `${nB} change backups and ${nD} daily backups in the folder. Last saved ${now.toLocaleString('en-GB')}.`;
 }
 function setStatus(text, cls) {
   const el = $('#save-status');
@@ -180,7 +184,6 @@ async function chooseFolder() {
   const existing = await readText(dir, DATA_FILE);
   showLockPanel(existing === null ? 'lock-setup' : 'lock-unlock');
 }
-
 $('#btn-choose').onclick = chooseFolder;
 $('#btn-change-folder').onclick = chooseFolder;
 $('#btn-change-folder2').onclick = chooseFolder;
@@ -214,7 +217,7 @@ $('#lock-setup').onsubmit = async e => {
     salt = crypto.getRandomValues(new Uint8Array(16));
     kdfIter = KDF_ITERATIONS;
     key = await deriveKey(form.pw.value, salt, kdfIter);
-    db = newDb();
+    db = migrate({});
     form.reset();
     dirty = true;
     await saveNow();
@@ -226,7 +229,8 @@ async function lock() {
   if (dirty) await saveNow();
   key = null; db = null; salt = null;
   clearTimeout(idleTimer);
-  for (const id of ['kpis', 'working-today', 'alerts', 'class-bars', 'board', 'students-table', 'employers-table', 'classes-table']) $('#' + id).innerHTML = '';
+  for (const id of ['kpis', 'contacts-due', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list'])
+    $('#' + id).innerHTML = '';
   $$('dialog[open]').forEach(d => d.close());
   $('#app').hidden = true;
   $('#lock').hidden = false;
@@ -241,29 +245,78 @@ function resetIdle() {
 }
 ['pointerdown', 'keydown', 'mousemove', 'wheel'].forEach(ev => document.addEventListener(ev, resetIdle, { passive: true }));
 
-/* ---------- Data ---------- */
-function newDb() {
-  const now = new Date().toISOString();
-  return { version: 1, meta: { created: now, updated: now }, classes: [], students: [], employers: [] };
-}
+/* ---------- Data model ---------- */
+// Data minimisation: a student is stored as first name + surname initial only.
+const initialOf = v => (String(v ?? '').trim().split(/\s+/).pop() || '').charAt(0).toUpperCase();
+const nameOf = s => `${s.firstName} ${s.lastName}`.trim();
+const sortByName = (a, b) => nameOf(a).localeCompare(nameOf(b));
+
 function migrate(d) {
-  d.classes ??= []; d.students ??= []; d.employers ??= []; d.meta ??= {};
+  const now = new Date().toISOString();
+  d.version = 2;
+  d.meta ??= { created: now, updated: now };
+  d.classes ??= []; d.students ??= []; d.employers ??= [];
+  d.settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
+  for (const e of d.employers) e.contacts ??= [];
   for (const st of d.students) {
+    st.days ??= [];
     const ini = initialOf(st.lastName);
     if (st.lastName !== ini) { st.lastName = ini; d.meta.truncated = true; }
   }
   return d;
 }
-const className = id => db.classes.find(c => c.id === id)?.name ?? '—';
+const cls = id => db.classes.find(c => c.id === id);
+const className = id => cls(id)?.name ?? '—';
 const employer = id => db.employers.find(e => e.id === id);
-// Data minimisation: a student is stored as first name + surname initial only.
-const initialOf = v => (String(v ?? '').trim().split(/\s+/).pop() || '').charAt(0).toUpperCase();
-const nameOf = s => `${s.firstName} ${s.lastName}`.trim();
-const sortByName = (a, b) => (a.firstName + ' ' + a.lastName).localeCompare(b.firstName + ' ' + b.lastName);
+const targetFor = s => +(cls(s.classId)?.targetHours) || +db.settings.targetHours || 315;
+const lastContact = e => e?.contacts?.length ? e.contacts.reduce((m, c) => c.date > m ? c.date : m, '') : '';
+const inHoliday = iso => db.settings.holidays.some(h => iso >= h.start && iso <= h.end);
+
+/* Expected hours to date and projected date the target is reached, from the attendance pattern. */
+function hoursFor(s, today = todayISO()) {
+  const target = targetFor(s);
+  const prior = +s.priorHours || 0;
+  const hpd = +s.hoursPerDay || 0;
+  const days = new Set((s.days || []).map(Number));
+  const counting = ['Confirmed', 'Completed'].includes(s.status);
+  const out = { target, prior, expected: prior, finish: null, perWeek: days.size * hpd, complete: prior >= target, endShort: null, ready: false };
+  if (!counting || !s.startDate || !days.size || !hpd) return out;
+  out.ready = true;
+  let total = prior, iso = s.startDate;
+  const stop = s.endDate || addDays(s.startDate, 365 * 3);
+  if (total >= target) out.finish = s.startDate;
+  while (iso <= stop) {
+    if (days.has(dateOf(iso).getDay()) && (s.attendsHolidays || !inHoliday(iso))) {
+      total += hpd;
+      if (!out.finish && total >= target) out.finish = iso;
+    }
+    if (iso === today) out.expected = total;
+    if (out.finish && iso >= today) break;
+    iso = addDays(iso, 1);
+  }
+  if (s.startDate > today) out.expected = prior;
+  else if (stop < today) out.expected = total;       // placement already ended
+  if (!out.finish && s.endDate) out.endShort = target - total;
+  out.complete = out.expected >= target;
+  return out;
+}
 
 function stageOf(s, today = todayISO()) {
-  if (s.status === 'Confirmed' && s.startDate && s.startDate <= today && (!s.endDate || s.endDate >= today)) return 'On placement';
+  if (s.status === 'Confirmed' && s.startDate && s.startDate <= today && (!s.endDate || s.endDate >= today)) return 'Attending';
   return s.status;
+}
+const isActive = (s, today = todayISO()) => s.status === 'Confirmed' && s.employerId && s.startDate && (!s.endDate || s.endDate >= addDays(today, -30));
+
+/* Employer contact schedule: due N months after last contact, or after first active start if never contacted. */
+function contactInfo(e, today = todayISO()) {
+  if (!e) return null;
+  const active = db.students.filter(s => s.employerId === e.id && isActive(s, today));
+  if (!active.length) return null;
+  const last = lastContact(e);
+  const firstStart = active.map(s => s.startDate).sort()[0];
+  const due = addMonths(last || firstStart, +db.settings.contactMonths || 3);
+  const overdue = due <= today;
+  return { active, last, due, overdue, soon: !overdue && daysBetween(today, due) <= 14 };
 }
 
 /* ---------- App shell ---------- */
@@ -272,7 +325,8 @@ function openApp() {
   $('#lock').hidden = true;
   $('#app').hidden = false;
   $('#s-folder').textContent = dir.name;
-  fillStaticSelects();
+  $('#f-status').innerHTML = '<option value="">All stages</option>' + STAGES.map(s => `<option>${esc(s.key)}</option>`).join('');
+  $('#form-student').status.innerHTML = STATUSES.map(s => `<option>${esc(s)}</option>`).join('');
   setStatus(lastSaved ? 'Saved to folder ' + lastSaved.toLocaleTimeString('en-GB') : 'Unlocked', 'ok');
   resetIdle();
   showView('overview');
@@ -285,10 +339,6 @@ function showView(v) {
 }
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) showView(b.dataset.view); };
 
-function fillStaticSelects() {
-  $('#f-status').innerHTML = '<option value="">All stages</option>' + STAGES.map(s => `<option>${esc(s.key)}</option>`).join('');
-  $('#form-student').status.innerHTML = STATUSES.map(s => `<option>${esc(s)}</option>`).join('');
-}
 function classOptions(sel, allLabel) {
   const cur = sel.value;
   sel.innerHTML = (allLabel ? `<option value="">${esc(allLabel)}</option>` : '') +
@@ -304,13 +354,17 @@ function render() {
   if (view === 'students') renderStudents();
   if (view === 'employers') renderEmployers();
   if (view === 'settings') renderSettings();
-  // Colours are set through the CSSOM because the CSP forbids inline style attributes.
+  paint();
+}
+// Colours and widths are set through the CSSOM because the CSP forbids inline style attributes.
+function paint() {
   $$('[data-c]').forEach(el => el.style.setProperty('--c', el.dataset.c));
-  $$('[data-flex]').forEach(el => el.style.flex = el.dataset.flex);
+  $$('[data-pct]').forEach(el => el.style.width = el.dataset.pct + '%');
 }
 
 /* ---------- Dashboard ---------- */
 $('#d-class').onchange = render;
+$('#d-sort').onchange = render;
 
 function goStudents(stage = '', classId = $('#d-class').value) {
   $('#f-class').value = classId;
@@ -318,105 +372,166 @@ function goStudents(stage = '', classId = $('#d-class').value) {
   $('#f-search').value = '';
   showView('students');
 }
+const daysText = s => (s.days || []).map(Number).sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAY_NAMES[d]).join(', ');
+const isLate = (s, h) => s.status !== 'Completed' && h.ready && (!h.finish || (cls(s.classId)?.deadline && h.finish > cls(s.classId).deadline));
 
 function renderDashboard() {
   const today = todayISO();
-  const cls = $('#d-class').value;
-  const list = db.students.filter(s => !cls || s.classId === cls);
-  $('#dash-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const c = $('#d-class').value;
+  const list = db.students.filter(s => (!c || s.classId === c) && s.status !== 'Withdrawn');
+  $('#dash-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const targets = [...new Set(list.map(targetFor))];
+  $('#target-label').textContent = targets.length === 1 ? targets[0] : 'target';
 
-  const count = {};
-  for (const st of STAGES) count[st.key] = 0;
-  for (const s of list) count[stageOf(s, today)]++;
+  const H = new Map(list.map(s => [s.id, hoursFor(s, today)]));
+  const arranged = list.filter(s => ['Confirmed', 'Completed'].includes(s.status));
+  const attending = list.filter(s => stageOf(s, today) === 'Attending');
+  const late = arranged.filter(s => isLate(s, H.get(s.id)));
+  const contacts = db.employers.map(e => ({ e, i: contactInfo(e, today) }))
+    .filter(x => x.i && (!c || x.i.active.some(s => s.classId === c)))
+    .sort((a, b) => a.i.due.localeCompare(b.i.due));
+  const due = contacts.filter(x => x.i.overdue || x.i.soon);
 
-  // KPI tiles
-  const inProgress = count['Searching'] + count['Employer contacted'] + count['Awaiting paperwork'];
   const tiles = [
-    ['On placement', count['On placement'], 'On placement today'],
-    ['Confirmed', count['Confirmed'], 'Confirmed, not started'],
-    ['', inProgress, 'Still arranging', '#d98b00'],
-    ['Not started', count['Not started'], 'Not started'],
-    ['Completed', count['Completed'], 'Completed'],
+    ['hours', `${arranged.length}<small> / ${list.length}</small>`, 'Placement arranged', '#2a8a57'],
+    ['attending', attending.length, 'Attending now', '#0f6b3a'],
+    ['board', list.length - arranged.length, 'Not arranged yet', '#d98b00'],
+    ['late', late.length, 'Won\'t meet hours in time', '#b3261e'],
+    ['contacts', due.filter(x => x.i.overdue).length, 'Employer contacts overdue', '#7a55d1'],
   ];
-  $('#kpis').innerHTML = tiles.map(([stage, n, label, c]) =>
-    `<button class="kpi" data-stage="${esc(stage)}" data-c="${c || COLOUR[stage]}"><b>${n}</b><span>${esc(label)}</span></button>`).join('') +
-    `<div class="kpi static" data-c="#1d2330"><b>${list.length}</b><span>Students${cls ? ' in ' + esc(className(cls)) : ''}</span></div>`;
-  $$('#kpis button').forEach(b => b.onclick = () => goStudents(b.dataset.stage));
+  $('#kpis').innerHTML = tiles.map(([k, n, label, col]) =>
+    `<button class="kpi" data-k="${k}" data-c="${col}"><b>${n}</b><span>${esc(label)}</span></button>`).join('');
+  $$('#kpis .kpi').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === 'attending') return goStudents('Attending');
+    if (k === 'late') { $('#d-sort').value = 'finish'; render(); }
+    const target = { hours: '#hours-table', late: '#hours-table', board: '#board', contacts: '#contacts-due' }[k];
+    $(target).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
-  // On placement today
-  const working = list.filter(s => stageOf(s, today) === 'On placement').sort(sortByName);
-  $('#working-today').innerHTML = working.length ? `<table><thead><tr><th>Student</th><th>Class</th><th>Employer</th><th>Supervisor</th><th>Ends</th></tr></thead><tbody>${
-    working.map(s => {
-      const e = employer(s.employerId);
-      return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(nameOf(s))}</td><td>${esc(className(s.classId))}</td>
-        <td>${esc(e?.name ?? '—')}</td><td>${esc(s.supervisor)}${s.supervisorPhone ? '<br><small class="muted">' + esc(s.supervisorPhone) + '</small>' : ''}</td>
-        <td>${esc(fmtDate(s.endDate))}</td></tr>`;
-    }).join('')}</tbody></table>` : '<p class="muted">Nobody is on placement today.</p>';
-  $$('#working-today tr[data-id]').forEach(tr => tr.onclick = () => editStudent(tr.dataset.id));
+  // Contacts due
+  $('#contacts-due').innerHTML = due.length ? `<table><thead><tr><th>Employer</th><th>Contact</th><th>Last contacted</th><th>Due</th><th></th></tr></thead><tbody>${
+    due.map(({ e, i }) => `<tr><td><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}</button><br><small class="muted">${i.active.map(s => esc(nameOf(s))).join(', ')}</small></td>
+      <td>${esc(e.contact)}${e.phone ? '<br><small>' + esc(e.phone) + '</small>' : ''}</td>
+      <td>${i.last ? esc(fmtDate(i.last, true)) : '<span class="warn">Never</span>'}</td>
+      <td class="${i.overdue ? 'error' : 'warn'}">${i.overdue ? 'Overdue<br>' : ''}${esc(fmtDate(i.due, true))}</td>
+      <td><button data-log="${esc(e.id)}" title="Log a contact with today's date">Contacted today</button></td></tr>`).join('')
+  }</tbody></table>` : `<p class="muted">No employer contacts due in the next 14 days.${contacts.length ? ` Next: ${esc(contacts[0].e.name)} on ${esc(fmtDate(contacts[0].i.due, true))}.` : ''}</p>`;
+  $$('#contacts-due [data-emp]').forEach(b => b.onclick = () => editEmployer(b.dataset.emp));
+  $$('#contacts-due [data-log]').forEach(b => b.onclick = () => {
+    const note = prompt('Contacted today. Any note? (optional)', '');
+    if (note === null) return;
+    employer(b.dataset.log).contacts.push({ id: uid(), date: today, note: note.trim() });
+    changed();
+  });
 
   // Alerts
   const alerts = [];
-  const soon = new Date(); soon.setDate(soon.getDate() + 14);
-  const soonISO = soon.toLocaleDateString('en-CA');
-  const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-  const yearAgoISO = yearAgo.toLocaleDateString('en-CA');
+  const soonISO = addDays(today, 14), yearAgoISO = addDays(today, -365);
   for (const s of list) {
-    const name = nameOf(s);
-    const st = stageOf(s, today);
-    if (['Confirmed', 'On placement'].includes(st)) {
-      if (!s.parentConsent) alerts.push([s.id, `${name}: no parental consent recorded`]);
-      if (!s.riskAssessment) alerts.push([s.id, `${name}: risk assessment not done`]);
+    const name = nameOf(s), h = H.get(s.id), deadline = cls(s.classId)?.deadline;
+    if (s.status === 'Confirmed') {
       if (!s.employerId) alerts.push([s.id, `${name}: confirmed but no employer set`]);
+      if (!s.startDate || !s.days?.length || !+s.hoursPerDay) alerts.push([s.id, `${name}: start date, days or hours missing, so hours can't be worked out`]);
+      if (!s.parentConsent) alerts.push([s.id, `${name}: placement agreement not signed`]);
+      if (!s.riskAssessment) alerts.push([s.id, `${name}: risk assessment not done`]);
       const e = employer(s.employerId);
       if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) alerts.push([s.id, `${name}: ${e.name} H&S / insurance check missing or over a year old`]);
-      if (!s.startDate) alerts.push([s.id, `${name}: confirmed but no start date`]);
+      if (h.ready && h.endShort > 0) alerts.push([s.id, `${name}: placement ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} hours short of ${h.target}`]);
+      else if (h.ready && deadline && h.finish && h.finish > deadline) alerts.push([s.id, `${name}: reaches ${h.target} hours ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`]);
+      if (h.complete) alerts.push([s.id, `${name}: expected to have reached ${h.target} hours. Check timesheets and mark Completed`]);
+      if (+s.confirmedHours && h.ready && s.confirmedOn) {
+        const exp = hoursFor(s, s.confirmedOn).expected;
+        if (+s.confirmedHours < exp - 14) alerts.push([s.id, `${name}: ${fmtHours(+s.confirmedHours)} h confirmed vs ${fmtHours(exp)} h expected by ${fmtDate(s.confirmedOn)}`]);
+      }
+    } else if (s.status !== 'Completed') {
+      if (s.startDate && s.startDate <= soonISO) alerts.push([s.id, `${name}: starts ${fmtDate(s.startDate)} but still "${s.status}"`]);
+      else if (deadline && daysBetween(today, deadline) < 180) alerts.push([s.id, `${name}: no placement confirmed, hours due by ${fmtDate(deadline, true)}`]);
     }
-    if (s.status === 'Confirmed' && s.endDate && s.endDate < today) alerts.push([s.id, `${name}: placement ended ${fmtDate(s.endDate)}, mark as completed?`]);
-    if (['Not started', 'Searching', 'Employer contacted'].includes(s.status) && s.startDate && s.startDate <= soonISO)
-      alerts.push([s.id, `${name}: starts ${fmtDate(s.startDate)} but still "${s.status}"`]);
   }
   $('#alerts').innerHTML = alerts.length
     ? alerts.map(([id, t]) => `<li><button class="link" data-id="${esc(id)}">${esc(t)}</button></li>`).join('')
     : '<li class="muted">Nothing outstanding.</li>';
   $$('#alerts button').forEach(b => b.onclick = () => editStudent(b.dataset.id));
 
-  // Bars per class
-  const classes = cls ? db.classes.filter(c => c.id === cls) : db.classes;
-  $('#class-bars').innerHTML = classes.length ? classes.map(c => {
-    const ss = db.students.filter(s => s.classId === c.id);
-    const cc = {}; for (const s of ss) { const k = stageOf(s, today); cc[k] = (cc[k] || 0) + 1; }
-    const sorted = (cc['On placement'] || 0) + (cc['Confirmed'] || 0) + (cc['Completed'] || 0);
-    const segs = STAGES.filter(st => cc[st.key]).map(st =>
-      `<div title="${esc(st.key)}: ${cc[st.key]}" data-stage="${esc(st.key)}" data-flex="${cc[st.key]}" data-c="${st.colour}">${cc[st.key]}</div>`).join('');
-    return `<div class="bar-row" data-class="${esc(c.id)}"><span class="label">${esc(c.name)}</span>
-      <div class="bar">${segs}</div><span class="num">${sorted}/${ss.length} sorted</span></div>`;
-  }).join('') : '<p class="muted">Add classes in Settings, then add or import students.</p>';
-  $$('#class-bars .bar-row').forEach(row => {
-    row.querySelector('.label').onclick = () => goStudents('', row.dataset.class);
-    row.querySelectorAll('[data-stage]').forEach(seg => seg.onclick = () => goStudents(seg.dataset.stage, row.dataset.class));
-  });
-  $('#legend').innerHTML = STAGES.map(s => `<span><i data-c="${s.colour}"></i>${esc(s.key)}</span>`).join('');
+  // Hours table: everyone with a placement arranged
+  const sort = $('#d-sort').value;
+  const rows = arranged.map(s => ({ s, h: H.get(s.id), e: employer(s.employerId) }));
+  const pct = r => r.h.expected / r.h.target;
+  const contactAge = r => { const l = lastContact(r.e); return l ? daysBetween(l, today) : 9999; };
+  rows.sort({
+    name: (a, b) => sortByName(a.s, b.s),
+    hours: (a, b) => pct(a) - pct(b),
+    finish: (a, b) => (b.h.finish || '9999').localeCompare(a.h.finish || '9999'),
+    contact: (a, b) => contactAge(b) - contactAge(a),
+  }[sort]);
+  $('#hours-table').innerHTML = rows.length ? `<table class="hours"><thead><tr><th>Student</th><th>Employer</th><th>Attends</th><th>Started</th>
+    <th>Expected to date</th><th>Reaches target</th><th>Employer last contacted</th></tr></thead><tbody>${
+    rows.map(({ s, h, e }) => {
+      const p = Math.min(100, Math.round(pct({ h }) * 100));
+      const lateRow = isLate(s, h);
+      const ci = contactInfo(e, today), lc = lastContact(e);
+      const finishText = s.status === 'Completed' ? 'Completed' : !h.ready ? '<span class="warn">Pattern missing</span>'
+        : h.finish ? (h.finish <= today ? 'Reached' : esc(fmtDate(h.finish, true))) : `Not by end date<br><small>${fmtHours(h.endShort ?? 0)} h short</small>`;
+      return `<tr class="click" data-id="${esc(s.id)}">
+        <td>${esc(nameOf(s))}<br><small class="muted">${esc(className(s.classId))}</small></td>
+        <td>${esc(e?.name ?? '—')}${e ? `<br><small class="muted">${esc([e.contact, e.phone].filter(Boolean).join(' · '))}</small>` : ''}</td>
+        <td>${esc(daysText(s)) || '—'}${+s.hoursPerDay ? `<br><small class="muted">${fmtHours(+s.hoursPerDay)} h/day · ${fmtHours(h.perWeek)} h/wk</small>` : ''}</td>
+        <td>${esc(fmtDate(s.startDate, true)) || '—'}</td>
+        <td class="prog-cell"><div class="prog ${lateRow ? 'late' : ''}"><div data-pct="${p}"></div></div>
+          <small>${fmtHours(h.expected)} / ${h.target} h${+s.confirmedHours ? ` · ${fmtHours(+s.confirmedHours)} confirmed` : ''}</small></td>
+        <td class="${lateRow ? 'error' : ''}">${finishText}</td>
+        <td class="${ci?.overdue ? 'error' : ''}">${lc ? esc(fmtDate(lc, true)) : (e ? 'Never' : '—')}${ci?.overdue ? '<br><small>Contact due</small>' : ''}</td>
+      </tr>`;
+    }).join('')}</tbody></table>` : '<p class="muted">No placements arranged yet. Set a student\'s stage to Confirmed and fill in the placement details.</p>';
+  $$('#hours-table tr[data-id]').forEach(tr => tr.onclick = () => editStudent(tr.dataset.id));
 
-  // Stage board
-  const showWithdrawn = list.some(s => s.status === 'Withdrawn');
-  $('#board').innerHTML = STAGES.filter(st => st.key !== 'Withdrawn' || showWithdrawn).map(st => {
-    const ss = list.filter(s => stageOf(s, today) === st.key).sort(sortByName);
-    return `<div class="col" data-c="${st.colour}"><h4><span>${esc(st.key)}</span><span>${ss.length}</span></h4>${
-      ss.map(s => `<button class="chip" data-id="${esc(s.id)}">${esc(nameOf(s))}
-        <small>${esc(className(s.classId))}${s.employerId ? ' · ' + esc(employer(s.employerId)?.name ?? '') : ''}</small></button>`).join('')}</div>`;
+  // Board: students not yet arranged
+  const pre = ['Not started', 'Searching', 'Employer contacted', 'Awaiting paperwork'];
+  $('#board').innerHTML = STAGES.filter(st => pre.includes(st.key)).map(st => {
+    const ss = list.filter(s => s.status === st.key).sort(sortByName);
+    const showClass = !c && db.classes.length > 1;
+    return `<div class="col" data-c="${st.colour}"><h4><span>${esc(st.key)}</span><span>${ss.length}</span></h4><div class="chips">${
+      ss.map(s => {
+        const extra = [showClass && className(s.classId), s.employerId && employer(s.employerId)?.name].filter(Boolean).join(' · ');
+        return `<button class="chip" data-id="${esc(s.id)}" title="${esc(nameOf(s) + (extra ? ' · ' + extra : ''))}">${esc(nameOf(s))}${extra ? ` <small>${esc(extra)}</small>` : ''}</button>`;
+      }).join('') || '<span class="muted small">None</span>'}</div></div>`;
   }).join('');
   $$('#board .chip').forEach(b => b.onclick = () => editStudent(b.dataset.id));
 }
+
+/* ICS calendar reminders for Outlook: employer names only, no student data. */
+$('#btn-ics').onclick = () => {
+  const today = todayISO();
+  const items = db.employers.map(e => ({ e, i: contactInfo(e, today) })).filter(x => x.i);
+  if (!items.length) return alert('No active placements, so no contacts to schedule.');
+  const icsEsc = t => String(t ?? '').replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const seq = Math.floor(Date.now() / 60000) % 2147483647;
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Work Placements//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  for (const { e, i } of items) {
+    const day = i.due < today ? today : i.due;
+    lines.push('BEGIN:VEVENT', `UID:wp-contact-${e.id}@work-placements`, `DTSTAMP:${stamp}`, `SEQUENCE:${seq}`,
+      `DTSTART;VALUE=DATE:${day.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(day, 1).replace(/-/g, '')}`,
+      `SUMMARY:${icsEsc('Placement check-in: ' + e.name)}`,
+      `DESCRIPTION:${icsEsc([e.contact && 'Contact: ' + e.contact, e.phone && 'Phone: ' + e.phone, e.email && 'Email: ' + e.email, 'Log the contact in Work Placements afterwards.'].filter(Boolean).join('\n'))}`,
+      'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Placement check-in due', 'TRIGGER:-PT15H', 'END:VALARM',
+      'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  download(`placement-contact-reminders-${today}.ics`, lines.join('\r\n'), 'text/calendar');
+};
 
 /* ---------- Students ---------- */
 ['#f-class', '#f-status'].forEach(s => $(s).onchange = render);
 $('#f-search').oninput = render;
 
 function renderStudents() {
-  const cls = $('#f-class').value, stage = $('#f-status').value, q = $('#f-search').value.trim().toLowerCase();
+  const c = $('#f-class').value, stage = $('#f-status').value, q = $('#f-search').value.trim().toLowerCase();
   const today = todayISO();
   const list = db.students.filter(s => {
-    if (cls && s.classId !== cls) return false;
+    if (c && s.classId !== c) return false;
     if (stage && stageOf(s, today) !== stage) return false;
     if (q) {
       const hay = [s.studentNumber, s.firstName, s.lastName, s.notes, s.supervisor, employer(s.employerId)?.name].join(' ').toLowerCase();
@@ -426,15 +541,15 @@ function renderStudents() {
   }).sort(sortByName);
 
   const el = $('#students-table');
-  if (!db.classes.length) { el.innerHTML = '<div class="empty">Add a class in Settings first.</div>'; return; }
-  if (!list.length) { el.innerHTML = `<div class="empty">${db.students.length ? 'No students match.' : 'No students yet. Add one or import a CSV.'}</div>`; return; }
+  if (!db.classes.length && !db.students.length) { el.innerHTML = '<div class="empty">No students yet. Use Import students to paste your list.</div>'; return; }
+  if (!list.length) { el.innerHTML = `<div class="empty">${db.students.length ? 'No students match.' : 'No students yet. Add one or import your list.'}</div>`; return; }
   const tick = b => b ? '<span class="yes">✔</span>' : '<span class="no">✗</span>';
-  el.innerHTML = `<table><thead><tr><th>Name</th><th>Student no.</th><th>Class</th><th>Stage</th><th>Employer</th><th>Dates</th><th>Risk ass.</th><th>Consent</th></tr></thead><tbody>${
+  el.innerHTML = `<table><thead><tr><th>Name</th><th>Student no.</th><th>Class</th><th>Stage</th><th>Employer</th><th>Attends</th><th class="num">Hours</th><th>Risk ass.</th><th>Agreement</th></tr></thead><tbody>${
     list.map(s => {
-      const st = stageOf(s, today);
+      const st = stageOf(s, today), h = hoursFor(s, today);
       return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(nameOf(s))}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
       <td><span class="pill" data-c="${COLOUR[st]}">${esc(st)}</span></td><td>${esc(employer(s.employerId)?.name ?? '')}</td>
-      <td>${esc(fmtDate(s.startDate))}${s.endDate ? ' – ' + esc(fmtDate(s.endDate)) : ''}</td>
+      <td>${esc(daysText(s))}</td><td class="num">${h.ready || h.prior ? `${fmtHours(h.expected)} / ${h.target}` : ''}</td>
       <td>${tick(s.riskAssessment)}</td><td>${tick(s.parentConsent)}</td></tr>`;
     }).join('')}</tbody></table><p class="muted">${list.length} shown</p>`;
   $$('#students-table tr[data-id]').forEach(tr => tr.onclick = () => editStudent(tr.dataset.id));
@@ -442,7 +557,7 @@ function renderStudents() {
 
 function fillForm(form, obj) {
   for (const el of form.elements) {
-    if (!el.name) continue;
+    if (!el.name || el.type === 'file') continue;
     if (el.type === 'checkbox') el.checked = !!obj[el.name];
     else el.value = obj[el.name] ?? '';
   }
@@ -454,6 +569,7 @@ function readForm(form, obj) {
   }
   return obj;
 }
+const DAY_KEYS = [0, 1, 2, 3, 4, 5, 6];
 
 function editStudent(id) {
   if (!db.classes.length) { alert('Add a class in Settings first.'); return showView('settings'); }
@@ -462,8 +578,33 @@ function editStudent(id) {
   classOptions(form.classId);
   form.employerId.innerHTML = '<option value="">— none yet —</option>' +
     [...db.employers].sort((a, b) => a.name.localeCompare(b.name)).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
-  fillForm(form, existing ?? { status: 'Not started', classId: $('#f-class').value || $('#d-class').value || db.classes[0].id });
+  const base = existing ?? { status: 'Not started', classId: $('#f-class').value || $('#d-class').value || db.classes[0].id, days: [] };
+  fillForm(form, base);
+  for (const d of DAY_KEYS) form['d' + d].checked = (base.days || []).map(Number).includes(d);
   $('[data-title]', form).textContent = existing ? 'Edit student' : 'Add student';
+
+  // Live preview of hours and employer contact while editing
+  const draft = () => {
+    const s = readForm(form, { ...base });
+    s.days = DAY_KEYS.filter(d => form['d' + d].checked);
+    return s;
+  };
+  const preview = () => {
+    const s = draft(), h = hoursFor(s), e = employer(s.employerId), lc = lastContact(e);
+    $('#stu-contact').innerHTML = e ? `${esc([e.contact, e.phone, e.email].filter(Boolean).join(' · ')) || 'No contact details yet'}. Last contacted: ${lc ? esc(fmtDate(lc, true)) : 'never'}. <button type="button" class="link" id="stu-log">Log contact today</button>` : '';
+    const lb = $('#stu-log');
+    if (lb) lb.onclick = () => { e.contacts.push({ id: uid(), date: todayISO(), note: 'Re ' + nameOf(s) }); changed(); preview(); };
+    const deadline = cls(s.classId)?.deadline;
+    $('#stu-calc').innerHTML = !['Confirmed', 'Completed'].includes(s.status) ? 'Hours are counted once the stage is Confirmed.'
+      : !h.ready ? 'Fill in start date, days and hours per day to work out expected hours.'
+      : `<strong>${fmtHours(h.expected)} of ${h.target} hours</strong> expected to date (${fmtHours(h.perWeek)} h a week). ` +
+        (h.finish ? `Reaches ${h.target} on <strong>${esc(fmtDate(h.finish, true))}</strong>${deadline && h.finish > deadline ? ` <span class="error">after the ${esc(fmtDate(deadline, true))} deadline</span>` : ''}.`
+                  : `<span class="error">Won't reach ${h.target} before the end date (${fmtHours(h.endShort)} h short).</span>`);
+  };
+  form.oninput = preview;
+  form.onchange = preview;
+  preview();
+
   $('[data-delete]', form).hidden = !existing;
   $('[data-delete]', form).onclick = () => {
     if (!confirm(`Delete ${nameOf(existing)}? This cannot be undone (except from a backup).`)) return;
@@ -471,8 +612,11 @@ function editStudent(id) {
     dlg.close('deleted'); changed();
   };
   dlg.onclose = () => {
+    form.oninput = form.onchange = null;
     if (dlg.returnValue !== 'save') return;
     const s = readForm(form, existing ?? { id: uid(), created: new Date().toISOString() });
+    s.days = DAY_KEYS.filter(d => s['d' + d]);
+    for (const d of DAY_KEYS) delete s['d' + d];
     s.lastName = initialOf(s.lastName);
     s.updated = new Date().toISOString();
     if (!existing) db.students.push(s);
@@ -516,13 +660,13 @@ function parseTable(text) {
 }
 function analyseImport(text) {
   const rows = parseTable(text);
-  // Header row = first row where at least one cell is a known column (skips title lines).
   const hi = rows.findIndex(r => r.some(c => Object.values(IMPORT_COLUMNS).some(rx => rx.test(c))));
   if (hi < 0) return { error: 'No header row found. It needs headings such as "Student Number" and "Student Name".' };
   const header = rows[hi], map = {}, kept = [], ignored = [];
   header.forEach((h, i) => {
     const field = Object.keys(IMPORT_COLUMNS).find(f => IMPORT_COLUMNS[f].test(h) && !(f in map));
-    if (field) { map[field] = i; kept.push(['fullName', 'lastName'].includes(field) ? h + ' (surname cut to initial)' : h); } else if (h) ignored.push(h);
+    if (field) { map[field] = i; kept.push(['fullName', 'lastName'].includes(field) ? h + ' (surname cut to initial)' : h); }
+    else if (h) ignored.push(h);
   });
   if (!('fullName' in map) && !('firstName' in map && 'lastName' in map)) return { error: 'Need a "Student Name" column, or "First name" and "Last name".' };
   const people = rows.slice(hi + 1).map(r => {
@@ -578,14 +722,14 @@ $('#btn-import').onclick = () => {
         const classId = p.className ? findOrMakeClass(p.className) : defaultClass;
         if (!classId) { skipped++; continue; }
         const match = db.students.find(s => p.studentNumber ? s.studentNumber === p.studentNumber
-          : (!s.studentNumber && s.firstName.toLowerCase() === p.firstName.toLowerCase() && s.lastName.toLowerCase() === p.lastName.toLowerCase()));
+          : (!s.studentNumber && s.firstName.toLowerCase() === p.firstName.toLowerCase() && s.lastName === p.lastName));
         if (match) {
           Object.assign(match, { firstName: p.firstName, lastName: p.lastName, classId, updated: new Date().toISOString() });
           if (p.collegeEmail) match.collegeEmail = p.collegeEmail;
           updated++;
         } else {
           db.students.push({ id: uid(), studentNumber: p.studentNumber, firstName: p.firstName, lastName: p.lastName,
-            collegeEmail: p.collegeEmail, classId, status: 'Not started', created: new Date().toISOString() });
+            collegeEmail: p.collegeEmail, classId, status: 'Not started', days: [], created: new Date().toISOString() });
           added++;
         }
       }
@@ -603,25 +747,48 @@ $('#btn-import').onclick = () => {
 /* ---------- Employers ---------- */
 $('#e-search').oninput = render;
 function renderEmployers() {
+  const today = todayISO();
   const q = $('#e-search').value.trim().toLowerCase();
   const list = db.employers.filter(e => !q || [e.name, e.sector, e.contact, e.postcode].join(' ').toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name));
   const el = $('#employers-table');
   if (!list.length) { el.innerHTML = `<div class="empty">${db.employers.length ? 'No employers match.' : 'No employers yet.'}</div>`; return; }
-  const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-  const yearAgoISO = yearAgo.toLocaleDateString('en-CA');
-  el.innerHTML = `<table><thead><tr><th>Employer</th><th>Sector</th><th>Contact</th><th>Phone</th><th>H&amp;S checked</th><th class="num">Students</th></tr></thead><tbody>${
+  const yearAgoISO = addDays(today, -365);
+  el.innerHTML = `<table><thead><tr><th>Employer</th><th>Contact</th><th>Phone / email</th><th>Last contacted</th><th>Next due</th><th>H&amp;S checked</th><th class="num">Students</th></tr></thead><tbody>${
     list.map(e => {
       const n = db.students.filter(s => s.employerId === e.id && s.status !== 'Withdrawn').length;
-      const hs = e.hsChecked ? (e.hsChecked < yearAgoISO ? `<span class="warn">${esc(fmtDate(e.hsChecked))} (old)</span>` : esc(fmtDate(e.hsChecked))) : '<span class="warn">Not recorded</span>';
-      return `<tr class="click" data-id="${esc(e.id)}"><td>${esc(e.name)}</td><td>${esc(e.sector)}</td><td>${esc(e.contact)}</td><td>${esc(e.phone)}</td><td>${hs}</td><td class="num">${n}</td></tr>`;
+      const ci = contactInfo(e, today), lc = lastContact(e);
+      const hs = e.hsChecked ? (e.hsChecked < yearAgoISO ? `<span class="warn">${esc(fmtDate(e.hsChecked, true))} (old)</span>` : esc(fmtDate(e.hsChecked, true))) : '<span class="warn">Not recorded</span>';
+      return `<tr class="click" data-id="${esc(e.id)}"><td>${esc(e.name)}<br><small class="muted">${esc(e.sector)}</small></td><td>${esc(e.contact)}</td>
+        <td>${esc(e.phone)}${e.email ? '<br><small>' + esc(e.email) + '</small>' : ''}</td>
+        <td>${lc ? esc(fmtDate(lc, true)) : '<span class="muted">Never</span>'}</td>
+        <td class="${ci?.overdue ? 'error' : ci?.soon ? 'warn' : ''}">${ci ? esc(fmtDate(ci.due, true)) : '<span class="muted">No active placement</span>'}</td>
+        <td>${hs}</td><td class="num">${n}</td></tr>`;
     }).join('')}</tbody></table>`;
   $$('#employers-table tr[data-id]').forEach(tr => tr.onclick = () => editEmployer(tr.dataset.id));
 }
 function editEmployer(id) {
   const dlg = $('#dlg-employer'), form = $('#form-employer');
   const existing = db.employers.find(e => e.id === id);
+  const contacts = (existing?.contacts ?? []).map(c => ({ ...c }));   // edited copy, kept on Save
   fillForm(form, existing ?? {});
+  $('#log-date').value = todayISO();
+  $('#log-note').value = '';
+  const drawLog = () => {
+    contacts.sort((a, b) => b.date.localeCompare(a.date));
+    $('#log-list').innerHTML = contacts.length ? contacts.map(c =>
+      `<li><strong>${esc(fmtDate(c.date, true))}</strong> ${esc(c.note)} <button type="button" class="link" data-rm="${esc(c.id)}">remove</button></li>`).join('')
+      : '<li class="muted">No contacts logged yet.</li>';
+    $$('#log-list [data-rm]').forEach(b => b.onclick = () => { contacts.splice(contacts.findIndex(c => c.id === b.dataset.rm), 1); drawLog(); });
+  };
+  drawLog();
+  $('#log-add').onclick = () => {
+    const date = $('#log-date').value;
+    if (!date) return;
+    contacts.push({ id: uid(), date, note: $('#log-note').value.trim() });
+    $('#log-note').value = '';
+    drawLog();
+  };
   $('[data-title]', form).textContent = existing ? 'Edit employer' : 'Add employer';
   $('[data-delete]', form).hidden = !existing;
   $('[data-delete]', form).onclick = () => {
@@ -634,6 +801,7 @@ function editEmployer(id) {
   dlg.onclose = () => {
     if (dlg.returnValue !== 'save') return;
     const e = readForm(form, existing ?? { id: uid(), created: new Date().toISOString() });
+    e.contacts = contacts;
     if (!existing) db.employers.push(e);
     changed();
   };
@@ -644,19 +812,37 @@ $('#btn-add-employer').onclick = () => editEmployer(null);
 
 /* ---------- Settings ---------- */
 function renderSettings() {
+  const rules = $('#form-rules');
+  if (document.activeElement?.form !== rules) {
+    rules.targetHours.value = db.settings.targetHours;
+    rules.contactMonths.value = db.settings.contactMonths;
+  }
+
+  const hol = [...db.settings.holidays].sort((a, b) => a.start.localeCompare(b.start));
+  $('#holidays-table').innerHTML = hol.length ? `<table><thead><tr><th>Holiday</th><th>From</th><th>To</th><th class="num">Days</th><th></th></tr></thead><tbody>${
+    hol.map(h => `<tr><td>${esc(h.label)}</td><td>${esc(fmtDate(h.start, true))}</td><td>${esc(fmtDate(h.end, true))}</td>
+      <td class="num">${daysBetween(h.start, h.end) + 1}</td><td class="num"><button class="danger" data-hdel="${esc(h.id)}">Remove</button></td></tr>`).join('')
+  }</tbody></table>` : '<p class="muted">No holidays added. Expected hours will assume students attend every week.</p>';
+  $$('[data-hdel]').forEach(b => b.onclick = () => { db.settings.holidays = db.settings.holidays.filter(h => h.id !== b.dataset.hdel); changed(); });
+
   const el = $('#classes-table');
-  el.innerHTML = db.classes.length ? `<table><thead><tr><th>Class</th><th class="num">Students</th><th></th></tr></thead><tbody>${
+  el.innerHTML = db.classes.length ? `<table><thead><tr><th>Class</th><th>Hours required</th><th>Hours due by</th><th class="num">Students</th><th></th></tr></thead><tbody>${
     [...db.classes].sort((a, b) => a.name.localeCompare(b.name)).map(c =>
-      `<tr><td>${esc(c.name)}</td><td class="num">${db.students.filter(s => s.classId === c.id).length}</td>
+      `<tr><td>${esc(c.name)}</td>
+      <td><input type="number" min="1" step="1" class="w6" data-target="${esc(c.id)}" value="${esc(c.targetHours ?? '')}" placeholder="${esc(db.settings.targetHours)}"></td>
+      <td><input type="date" class="w10" data-deadline="${esc(c.id)}" value="${esc(c.deadline ?? '')}"></td>
+      <td class="num">${db.students.filter(s => s.classId === c.id).length}</td>
       <td class="num"><button data-rename="${esc(c.id)}">Rename</button> <button class="danger" data-del="${esc(c.id)}">Delete</button></td></tr>`).join('')
-  }</tbody></table>` : '<p class="muted">No classes yet.</p>';
+  }</tbody></table><p class="muted small">Leave hours blank to use the default (${esc(db.settings.targetHours)}). Early Years Educator needs 750 and Dental Nursing 600.</p>` : '<p class="muted">No classes yet.</p>';
+  $$('[data-target]', el).forEach(i => i.onchange = () => { const c = cls(i.dataset.target); if (i.value) c.targetHours = +i.value; else delete c.targetHours; changed(); });
+  $$('[data-deadline]', el).forEach(i => i.onchange = () => { cls(i.dataset.deadline).deadline = i.value; changed(); });
   $$('[data-rename]', el).forEach(b => b.onclick = () => {
-    const c = db.classes.find(x => x.id === b.dataset.rename);
+    const c = cls(b.dataset.rename);
     const name = prompt('New name for ' + c.name, c.name);
     if (name && name.trim()) { c.name = name.trim(); changed(); }
   });
   $$('[data-del]', el).forEach(b => b.onclick = () => {
-    const c = db.classes.find(x => x.id === b.dataset.del);
+    const c = cls(b.dataset.del);
     const n = db.students.filter(s => s.classId === c.id).length;
     if (!confirm(`Delete class ${c.name}${n ? ` and its ${n} student record(s)` : ''}? This cannot be undone (except from a backup).`)) return;
     db.students = db.students.filter(s => s.classId !== c.id);
@@ -664,12 +850,27 @@ function renderSettings() {
     changed();
   });
 }
+$('#form-rules').onsubmit = e => {
+  e.preventDefault();
+  db.settings.targetHours = +e.target.targetHours.value || 315;
+  db.settings.contactMonths = +e.target.contactMonths.value || 3;
+  e.target.querySelector('button').blur();
+  changed();
+};
+$('#form-holiday').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  if (f.end.value < f.start.value) return alert('The end date is before the start date.');
+  db.settings.holidays.push({ id: uid(), label: f.label.value.trim(), start: f.start.value, end: f.end.value });
+  f.reset();
+  changed();
+};
 $('#form-class').onsubmit = e => {
   e.preventDefault();
   const name = e.target.name.value.trim();
   if (!name) return;
   if (db.classes.some(c => c.name.toLowerCase() === name.toLowerCase())) { alert('That class already exists.'); return; }
-  db.classes.push({ id: uid(), name });
+  db.classes.push({ id: uid(), name, deadline: e.target.deadline.value });
   e.target.reset();
   changed();
 };
@@ -707,10 +908,17 @@ const csvCell = v => {
 };
 $('#btn-export-csv').onclick = () => {
   if (!confirm('The CSV file will NOT be encrypted. Continue?')) return;
-  const head = ['Student number', 'First name', 'Surname initial', 'College email', 'Class', 'Stage', 'Employer', 'Start', 'End', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Parental consent', 'Notes'];
-  const rows = [...db.students].sort(sortByName).map(s => [s.studentNumber, s.firstName, s.lastName, s.collegeEmail, className(s.classId), stageOf(s), employer(s.employerId)?.name ?? '',
-    s.startDate, s.endDate, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.riskAssessment ? 'Yes' : 'No', s.parentConsent ? 'Yes' : 'No', s.notes]);
-  download(`placements-${todayISO()}.csv`, '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
+  const today = todayISO();
+  const head = ['Student number', 'First name', 'Surname initial', 'College email', 'Class', 'Stage', 'Employer', 'Employer contact', 'Employer phone', 'Employer email',
+    'Employer last contacted', 'Start', 'End', 'Days', 'Hours per day', 'Hours from earlier placements', 'Expected hours to date', 'Hours required', 'Projected to reach',
+    'Confirmed hours', 'Confirmed on', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Agreement signed', 'Notes'];
+  const rows = [...db.students].sort(sortByName).map(s => {
+    const e = employer(s.employerId), h = hoursFor(s, today);
+    return [s.studentNumber, s.firstName, s.lastName, s.collegeEmail, className(s.classId), stageOf(s, today), e?.name, e?.contact, e?.phone, e?.email,
+      lastContact(e), s.startDate, s.endDate, daysText(s), s.hoursPerDay, s.priorHours, h.ready || h.prior ? fmtHours(h.expected) : '', h.target, h.finish,
+      s.confirmedHours, s.confirmedOn, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.riskAssessment ? 'Yes' : 'No', s.parentConsent ? 'Yes' : 'No', s.notes];
+  });
+  download(`placements-${today}.csv`, '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
 };
 
 $('#form-password').onsubmit = async e => {
@@ -718,8 +926,7 @@ $('#form-password').onsubmit = async e => {
   const f = e.target;
   if (f.pw.value !== f.pw2.value) { alert('New passwords do not match.'); return; }
   try {
-    const text = await readText(dir, DATA_FILE);
-    await decryptText(text, f.old.value);               // proves the current password
+    await decryptText(await readText(dir, DATA_FILE), f.old.value);   // proves the current password
     await saveChain;
     salt = crypto.getRandomValues(new Uint8Array(16));
     kdfIter = KDF_ITERATIONS;
@@ -734,7 +941,7 @@ $('#form-password').onsubmit = async e => {
 $('#btn-wipe-students').onclick = () => {
   const n = db.students.length;
   if (!n) return alert('There are no student records.');
-  const typed = prompt(`This deletes all ${n} student records. Employers and classes are kept.\n\nType DELETE to confirm.`);
+  const typed = prompt(`This deletes all ${n} student records. Employers, classes and holidays are kept.\n\nType DELETE to confirm.`);
   if (typed !== 'DELETE') return;
   db.students = [];
   changed();

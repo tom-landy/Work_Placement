@@ -83,20 +83,42 @@ dialog::backdrop { background: rgba(20,25,35,.45); }
 .dash-grid h3, .card > h3 { margin-top: 0; }
 .dash-grid table { border: 0; }
 
-.bar-row { display: grid; grid-template-columns: 6em 1fr 5em; gap: .8em; align-items: center; margin: .45em 0; }
-.bar-row .label { font-weight: 600; cursor: pointer; }
-.bar { display: flex; height: 22px; border-radius: 5px; overflow: hidden; background: #eef0f4; }
-.bar > div { background: var(--c); display: grid; place-items: center; color: #fff; font-size: .75rem; font-weight: 600; min-width: 0; cursor: pointer; }
-.bar-row .num { text-align: right; color: var(--muted); font-size: .85rem; }
-.legend { display: flex; flex-wrap: wrap; gap: .4em 1em; margin-top: .8em; font-size: .85rem; color: var(--muted); }
-.legend i { background: var(--c); display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .35em; vertical-align: -1px; }
 
-.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(170px, 1fr); gap: .7em; overflow-x: auto; padding-bottom: .5em; }
-.col { background: #eceff4; border-radius: 10px; padding: .6em; border-top: 4px solid var(--c); min-height: 6em; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .7em; }
+.col { background: #eceff4; border-radius: 10px; padding: .6em; border-top: 4px solid var(--c); }
 .col h4 { margin: 0 0 .5em; font-size: .85rem; display: flex; justify-content: space-between; }
-.col button.chip { display: block; width: 100%; text-align: left; margin-bottom: .35em; padding: .4em .55em; background: #fff; font-size: .85rem; }
-.col button.chip small { display: block; color: var(--muted); }
 
 .pill { color: #fff; background: var(--c, #8d96a7); }
 .kpi.static { cursor: default; }
 .alerts button.link { text-align: left; }
+
+.chips { display: flex; flex-wrap: wrap; gap: .3em; }
+.chip { padding: .2em .55em; font-size: .85rem; background: #fff; border-radius: 99px; }
+.chip small { color: var(--muted); }
+
+/* Hours dashboard */
+.kpi small { font-size: 1rem; color: var(--muted); font-weight: 400; }
+.small { font-size: .82rem; }
+label.inline { flex-direction: row; align-items: center; gap: .4em; white-space: nowrap; }
+label.inline input, label.inline select { width: auto; }
+.w6 { width: 6em; }
+.w10 { width: 10.5em; }
+.row h3.grow { margin: 0; }
+.card { overflow-x: auto; }
+.card + .card, .dash-grid + .card { margin-top: 1em; }
+.prog-cell { min-width: 150px; }
+.prog { height: 8px; background: #e4e8ee; border-radius: 99px; overflow: hidden; margin: .25em 0 .3em; }
+.prog > div { height: 100%; background: var(--ok); border-radius: 99px; }
+.prog.late > div { background: var(--err); }
+td.error, td .error { color: var(--err); }
+fieldset.days { border: 1px solid var(--line); border-radius: 6px; display: flex; flex-wrap: wrap; gap: .3em 1em; padding: .4em .8em .6em; }
+fieldset.days legend { font-size: .9rem; color: var(--muted); padding: 0 .3em; }
+.calc { background: #f2f6ff; border-radius: 6px; padding: .6em .8em; margin: 0; }
+.calc:empty { display: none; }
+.log { list-style: none; padding: 0; margin: 0; max-height: 10em; overflow-y: auto; }
+.log li { padding: .3em 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.narrow { max-width: 26em; }
+dialog h3 { margin: .4em 0 0; }
+@media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } .span2 { grid-column: auto; } .top { flex-wrap: wrap; } }
+.alerts button.link { display: inline; text-align: left; }
+.dash-grid > .card { margin-top: 0; }

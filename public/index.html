@@ -23,7 +23,7 @@
     </div>
 
     <div id="lock-choose" hidden>
-      <p>First, choose the folder where your data and backups will be kept. Use a folder inside your <strong>school OneDrive</strong> so every save is also backed up off this PC.</p>
+      <p>First, choose the folder where your data and backups will be kept. Use a folder inside your <strong>college OneDrive</strong> so every save is also backed up off this PC.</p>
       <button id="btn-choose" class="primary">Choose data folder</button>
     </div>
 
@@ -52,7 +52,7 @@
   <header class="top">
     <strong class="brand">Work Placements</strong>
     <nav id="tabs">
-      <button data-view="overview" class="active">Overview</button>
+      <button data-view="overview" class="active">Dashboard</button>
       <button data-view="students">Students</button>
       <button data-view="employers">Employers</button>
       <button data-view="settings">Settings &amp; backup</button>
@@ -71,8 +71,8 @@
 
       <div class="dash-grid">
         <div class="card">
-          <h3>On placement today</h3>
-          <div id="working-today"></div>
+          <div class="row"><h3 class="grow">Employer contacts due</h3><button id="btn-ics" title="Calendar reminders for Outlook. Employer names only, no student data.">Add reminders to Outlook</button></div>
+          <div id="contacts-due"></div>
         </div>
         <div class="card">
           <h3>Needs attention</h3>
@@ -81,12 +81,22 @@
       </div>
 
       <div class="card">
-        <h3>Progress by class</h3>
-        <div id="class-bars"></div>
-        <div id="legend" class="legend"></div>
+        <div class="row">
+          <h3 class="grow">Hours towards <span id="target-label">315</span></h3>
+          <label class="inline">Sort
+            <select id="d-sort">
+              <option value="name">Name</option>
+              <option value="hours">Fewest hours first</option>
+              <option value="finish">Latest finish first</option>
+              <option value="contact">Longest since contact</option>
+            </select>
+          </label>
+        </div>
+        <div id="hours-table"></div>
+        <p class="muted small">Expected hours are worked out from the start date, attendance days and hours per day, skipping college holidays (set in Settings) unless the student attends in holidays. They are an estimate, not a record. Use confirmed hours from timesheets to check.</p>
       </div>
 
-      <h3>Stage board</h3>
+      <h3>Not yet attending</h3>
       <div id="board" class="board"></div>
     </section>
 
@@ -94,7 +104,7 @@
       <div class="toolbar">
         <select id="f-class"></select>
         <select id="f-status"></select>
-        <input id="f-search" type="search" placeholder="Search name, employer, notes">
+        <input id="f-search" type="search" placeholder="Search name, number, employer, notes">
         <span class="spacer"></span>
         <button id="btn-import">Import students</button>
         <button id="btn-add-student" class="primary">Add student</button>
@@ -112,6 +122,37 @@
     </section>
 
     <section id="view-settings" class="view" hidden>
+      <h2>Placement rules</h2>
+      <div class="card">
+        <form id="form-rules" class="row">
+          <label class="inline">Hours required <input type="number" name="targetHours" min="1" step="1" required></label>
+          <label class="inline">Contact employers every <input type="number" name="contactMonths" min="1" max="12" step="1" required> months</label>
+          <button class="primary">Save</button>
+        </form>
+      </div>
+
+      <h2>College holidays</h2>
+      <div class="card">
+        <p class="muted">Days in these ranges don't count towards expected hours, unless a student is marked as attending in holidays. Include half terms and any bank holidays you want skipped.</p>
+        <form id="form-holiday" class="row">
+          <input name="label" placeholder="e.g. Christmas" required>
+          <label class="inline">From <input type="date" name="start" required></label>
+          <label class="inline">To <input type="date" name="end" required></label>
+          <button class="primary">Add</button>
+        </form>
+        <div id="holidays-table"></div>
+      </div>
+
+      <h2>Classes</h2>
+      <div class="card">
+        <form id="form-class" class="row">
+          <input name="name" placeholder="New class, e.g. T Level Digital Y1" required>
+          <label class="inline">Hours due by <input type="date" name="deadline"></label>
+          <button class="primary">Add class</button>
+        </form>
+        <div id="classes-table"></div>
+      </div>
+
       <h2>Saving &amp; backup</h2>
       <div class="card">
         <p>Data folder: <strong id="s-folder"></strong></p>
@@ -124,24 +165,15 @@
         </div>
       </div>
 
-      <h2>Classes</h2>
-      <div class="card">
-        <form id="form-class" class="row">
-          <input name="name" placeholder="New class, e.g. 10X" required>
-          <button class="primary">Add class</button>
-        </form>
-        <div id="classes-table"></div>
-      </div>
-
       <h2>Export</h2>
       <div class="card">
-        <p class="warn">CSV files are <strong>not encrypted</strong>. Only export what you need, store it on school systems, and delete it when done.</p>
+        <p class="warn">CSV files are <strong>not encrypted</strong>. Only export what you need, keep it on college systems, and delete it when done.</p>
         <button id="btn-export-csv">Export students as CSV</button>
       </div>
 
       <h2>Password</h2>
       <div class="card">
-        <form id="form-password" class="stack" autocomplete="off">
+        <form id="form-password" class="stack narrow" autocomplete="off">
           <label>Current password <input type="password" name="old" required autocomplete="current-password"></label>
           <label>New password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
           <label>Confirm new password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
@@ -152,7 +184,7 @@
 
       <h2>Retention</h2>
       <div class="card">
-        <p>Delete student records you no longer need, in line with your school's retention schedule. Backups in the folder will still hold the old data until they are pruned or deleted by hand.</p>
+        <p>Delete student records you no longer need, in line with the college's retention schedule. Backups in the folder still hold old data until they are pruned or deleted by hand.</p>
         <button id="btn-wipe-students" class="danger">Delete ALL student records…</button>
       </div>
     </section>
@@ -164,20 +196,41 @@
   <form method="dialog" id="form-student" class="stack">
     <h2 data-title>Student</h2>
     <div class="grid2">
-      <label>Student number <input name="studentNumber"></label>
-      <label>College email <input name="collegeEmail" type="email"></label>
       <label>First name <input name="firstName" required></label>
       <label>Surname initial <input name="lastName" required maxlength="1" pattern="[A-Za-z]" title="One letter"></label>
+      <label>Student number <input name="studentNumber"></label>
+      <label>College email <input name="collegeEmail" type="email"></label>
       <label>Class <select name="classId" required></select></label>
-      <label>Status <select name="status"></select></label>
+      <label>Stage <select name="status"></select></label>
+    </div>
+
+    <h3>Placement</h3>
+    <div class="grid2">
       <label class="span2">Employer <select name="employerId"></select></label>
+      <p class="span2 muted small" id="stu-contact"></p>
       <label>Start date <input type="date" name="startDate"></label>
-      <label>End date <input type="date" name="endDate"></label>
+      <label>End date (if known) <input type="date" name="endDate"></label>
+      <fieldset class="span2 days"><legend>Attends on</legend>
+        <label class="check"><input type="checkbox" name="d1"> Mon</label>
+        <label class="check"><input type="checkbox" name="d2"> Tue</label>
+        <label class="check"><input type="checkbox" name="d3"> Wed</label>
+        <label class="check"><input type="checkbox" name="d4"> Thu</label>
+        <label class="check"><input type="checkbox" name="d5"> Fri</label>
+        <label class="check"><input type="checkbox" name="d6"> Sat</label>
+        <label class="check"><input type="checkbox" name="d0"> Sun</label>
+      </fieldset>
+      <label>Hours per day <input type="number" name="hoursPerDay" min="0" max="12" step="0.25"></label>
+      <label class="check"><input type="checkbox" name="attendsHolidays"> Also attends in college holidays</label>
+      <label>Hours from earlier placements <input type="number" name="priorHours" min="0" step="0.5"></label>
+      <span></span>
+      <label>Confirmed hours (timesheets) <input type="number" name="confirmedHours" min="0" step="0.5"></label>
+      <label>Confirmed as of <input type="date" name="confirmedOn"></label>
+      <p class="span2 calc" id="stu-calc"></p>
       <label>Workplace supervisor <input name="supervisor"></label>
       <label>Supervisor phone <input name="supervisorPhone" type="tel"></label>
       <label class="span2">Supervisor email <input name="supervisorEmail" type="email"></label>
       <label class="check"><input type="checkbox" name="riskAssessment"> Risk assessment done</label>
-      <label class="check"><input type="checkbox" name="parentConsent"> Parental consent received</label>
+      <label class="check"><input type="checkbox" name="parentConsent"> Placement agreement signed</label>
       <label class="span2">Notes <textarea name="notes" rows="3"></textarea>
         <small class="muted">Avoid health, SEN or other special category details unless they are needed for the placement.</small></label>
     </div>
@@ -203,8 +256,15 @@
       <label>Phone <input name="phone" type="tel"></label>
       <label>Email <input name="email" type="email"></label>
       <label>H&amp;S / insurance checked on <input name="hsChecked" type="date"></label>
-      <label class="span2">Notes <textarea name="notes" rows="3"></textarea></label>
+      <label class="span2">Notes <textarea name="notes" rows="2"></textarea></label>
     </div>
+    <h3>Contact log</h3>
+    <div class="row">
+      <input type="date" id="log-date">
+      <input id="log-note" placeholder="What was discussed (optional)" class="grow">
+      <button type="button" id="log-add">Log contact</button>
+    </div>
+    <ul id="log-list" class="log"></ul>
     <div class="row">
       <button type="button" class="danger" data-delete>Delete</button>
       <span class="spacer"></span>
@@ -221,7 +281,7 @@
     <p class="muted">Copy the table from your student list (including the heading row) and paste it below, or choose a CSV file. Only <strong>student number, first name, surname initial, college email</strong> and <strong>class</strong> are kept. Surnames are cut to their initial before saving. Every other column, such as personal email, is ignored and never saved. Existing students are matched by student number and updated.</p>
     <label>Put students in class
       <select name="classId"></select>
-      <input name="newClass" placeholder="New class name, e.g. Level 3 Sport Y1" hidden>
+      <input name="newClass" placeholder="New class name, e.g. T Level Digital Y1" hidden>
     </label>
     <textarea name="csv" rows="9" spellcheck="false" placeholder="Student Number&#9;Student Name&#9;College Email&#10;SC000001&#9;Sam Example&#9;SC000001@college.example"></textarea>
     <input type="file" name="file" accept=".csv,.txt,text/csv">
