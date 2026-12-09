@@ -8,7 +8,7 @@ A single-page tool for tracking student work placements: who is on placement tod
 - **Data lives in one encrypted file** (`placements.enc.json`) in a folder you choose on your PC. It is encrypted with AES-256-GCM. The key comes from your password (PBKDF2-SHA256, 600,000 iterations). Without the password the file is unreadable, so a copied or lost file exposes nothing.
 - **No password reset.** If you forget the password, the data is gone. Keep it in a password manager.
 - **Auto-lock** after 10 minutes idle, plus a Lock button. Locking clears the data from memory.
-- **Import whitelist.** Only student number, name, college email and class are read from a pasted list. Every other column, including personal email, is dropped before anything is saved.
+- **Minimal student record.** Only student number, first name, surname initial, college email and class are kept. Surnames are cut to one letter on import, on manual entry and in any older data when it is next opened. Every other column, including personal email, is dropped before anything is saved.
 - The browser keeps only a pointer to the folder. No student data goes into browser storage or cache.
 
 ## Saving and backups

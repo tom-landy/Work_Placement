@@ -167,7 +167,7 @@
       <label>Student number <input name="studentNumber"></label>
       <label>College email <input name="collegeEmail" type="email"></label>
       <label>First name <input name="firstName" required></label>
-      <label>Last name <input name="lastName" required></label>
+      <label>Surname initial <input name="lastName" required maxlength="1" pattern="[A-Za-z]" title="One letter"></label>
       <label>Class <select name="classId" required></select></label>
       <label>Status <select name="status"></select></label>
       <label class="span2">Employer <select name="employerId"></select></label>
@@ -218,7 +218,7 @@
 <dialog id="dlg-import">
   <form method="dialog" id="form-import" class="stack" autocomplete="off">
     <h2>Import students</h2>
-    <p class="muted">Copy the table from your student list (including the heading row) and paste it below, or choose a CSV file. Only <strong>student number, name, college email</strong> and <strong>class</strong> are read. Every other column, such as personal email, is ignored and never saved. Existing students are matched by student number and updated.</p>
+    <p class="muted">Copy the table from your student list (including the heading row) and paste it below, or choose a CSV file. Only <strong>student number, first name, surname initial, college email</strong> and <strong>class</strong> are kept. Surnames are cut to their initial before saving. Every other column, such as personal email, is ignored and never saved. Existing students are matched by student number and updated.</p>
     <label>Put students in class
       <select name="classId"></select>
       <input name="newClass" placeholder="New class name, e.g. Level 3 Sport Y1" hidden>

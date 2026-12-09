@@ -197,6 +197,7 @@ $('#lock-unlock').onsubmit = async e => {
     key = r.key; salt = r.salt; kdfIter = r.iter; db = migrate(r.data);
     form.reset();
     openApp();
+    if (db.meta.truncated) { delete db.meta.truncated; changed(); }
   } catch (err) {
     msg.textContent = err.name === 'NotFoundError' ? 'The data folder can no longer be found. Choose it again.' : err.message;
   }
@@ -247,11 +248,18 @@ function newDb() {
 }
 function migrate(d) {
   d.classes ??= []; d.students ??= []; d.employers ??= []; d.meta ??= {};
+  for (const st of d.students) {
+    const ini = initialOf(st.lastName);
+    if (st.lastName !== ini) { st.lastName = ini; d.meta.truncated = true; }
+  }
   return d;
 }
 const className = id => db.classes.find(c => c.id === id)?.name ?? '—';
 const employer = id => db.employers.find(e => e.id === id);
-const sortByName = (a, b) => (a.lastName + a.firstName).localeCompare(b.lastName + b.firstName);
+// Data minimisation: a student is stored as first name + surname initial only.
+const initialOf = v => (String(v ?? '').trim().split(/\s+/).pop() || '').charAt(0).toUpperCase();
+const nameOf = s => `${s.firstName} ${s.lastName}`.trim();
+const sortByName = (a, b) => (a.firstName + ' ' + a.lastName).localeCompare(b.firstName + ' ' + b.lastName);
 
 function stageOf(s, today = todayISO()) {
   if (s.status === 'Confirmed' && s.startDate && s.startDate <= today && (!s.endDate || s.endDate >= today)) return 'On placement';
@@ -340,7 +348,7 @@ function renderDashboard() {
   $('#working-today').innerHTML = working.length ? `<table><thead><tr><th>Student</th><th>Class</th><th>Employer</th><th>Supervisor</th><th>Ends</th></tr></thead><tbody>${
     working.map(s => {
       const e = employer(s.employerId);
-      return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(s.firstName)} ${esc(s.lastName)}</td><td>${esc(className(s.classId))}</td>
+      return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(nameOf(s))}</td><td>${esc(className(s.classId))}</td>
         <td>${esc(e?.name ?? '—')}</td><td>${esc(s.supervisor)}${s.supervisorPhone ? '<br><small class="muted">' + esc(s.supervisorPhone) + '</small>' : ''}</td>
         <td>${esc(fmtDate(s.endDate))}</td></tr>`;
     }).join('')}</tbody></table>` : '<p class="muted">Nobody is on placement today.</p>';
@@ -353,7 +361,7 @@ function renderDashboard() {
   const yearAgo = new Date(); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
   const yearAgoISO = yearAgo.toLocaleDateString('en-CA');
   for (const s of list) {
-    const name = `${s.firstName} ${s.lastName}`;
+    const name = nameOf(s);
     const st = stageOf(s, today);
     if (['Confirmed', 'On placement'].includes(st)) {
       if (!s.parentConsent) alerts.push([s.id, `${name}: no parental consent recorded`]);
@@ -394,7 +402,7 @@ function renderDashboard() {
   $('#board').innerHTML = STAGES.filter(st => st.key !== 'Withdrawn' || showWithdrawn).map(st => {
     const ss = list.filter(s => stageOf(s, today) === st.key).sort(sortByName);
     return `<div class="col" data-c="${st.colour}"><h4><span>${esc(st.key)}</span><span>${ss.length}</span></h4>${
-      ss.map(s => `<button class="chip" data-id="${esc(s.id)}">${esc(s.firstName)} ${esc(s.lastName)}
+      ss.map(s => `<button class="chip" data-id="${esc(s.id)}">${esc(nameOf(s))}
         <small>${esc(className(s.classId))}${s.employerId ? ' · ' + esc(employer(s.employerId)?.name ?? '') : ''}</small></button>`).join('')}</div>`;
   }).join('');
   $$('#board .chip').forEach(b => b.onclick = () => editStudent(b.dataset.id));
@@ -424,7 +432,7 @@ function renderStudents() {
   el.innerHTML = `<table><thead><tr><th>Name</th><th>Student no.</th><th>Class</th><th>Stage</th><th>Employer</th><th>Dates</th><th>Risk ass.</th><th>Consent</th></tr></thead><tbody>${
     list.map(s => {
       const st = stageOf(s, today);
-      return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(s.lastName)}, ${esc(s.firstName)}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
+      return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(nameOf(s))}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
       <td><span class="pill" data-c="${COLOUR[st]}">${esc(st)}</span></td><td>${esc(employer(s.employerId)?.name ?? '')}</td>
       <td>${esc(fmtDate(s.startDate))}${s.endDate ? ' – ' + esc(fmtDate(s.endDate)) : ''}</td>
       <td>${tick(s.riskAssessment)}</td><td>${tick(s.parentConsent)}</td></tr>`;
@@ -458,13 +466,14 @@ function editStudent(id) {
   $('[data-title]', form).textContent = existing ? 'Edit student' : 'Add student';
   $('[data-delete]', form).hidden = !existing;
   $('[data-delete]', form).onclick = () => {
-    if (!confirm(`Delete ${existing.firstName} ${existing.lastName}? This cannot be undone (except from a backup).`)) return;
+    if (!confirm(`Delete ${nameOf(existing)}? This cannot be undone (except from a backup).`)) return;
     db.students = db.students.filter(s => s.id !== id);
     dlg.close('deleted'); changed();
   };
   dlg.onclose = () => {
     if (dlg.returnValue !== 'save') return;
     const s = readForm(form, existing ?? { id: uid(), created: new Date().toISOString() });
+    s.lastName = initialOf(s.lastName);
     s.updated = new Date().toISOString();
     if (!existing) db.students.push(s);
     changed();
@@ -513,7 +522,7 @@ function analyseImport(text) {
   const header = rows[hi], map = {}, kept = [], ignored = [];
   header.forEach((h, i) => {
     const field = Object.keys(IMPORT_COLUMNS).find(f => IMPORT_COLUMNS[f].test(h) && !(f in map));
-    if (field) { map[field] = i; kept.push(h); } else if (h) ignored.push(h);
+    if (field) { map[field] = i; kept.push(['fullName', 'lastName'].includes(field) ? h + ' (surname cut to initial)' : h); } else if (h) ignored.push(h);
   });
   if (!('fullName' in map) && !('firstName' in map && 'lastName' in map)) return { error: 'Need a "Student Name" column, or "First name" and "Last name".' };
   const people = rows.slice(hi + 1).map(r => {
@@ -525,6 +534,7 @@ function analyseImport(text) {
       firstName = cut > 0 ? full.slice(0, cut) : full;
       lastName = cut > 0 ? full.slice(cut + 1) : '';
     }
+    lastName = initialOf(lastName);        // never keep the full surname
     return { studentNumber: get('studentNumber'), firstName, lastName, collegeEmail: get('collegeEmail'), className: get('className') };
   }).filter(p => p.firstName);
   return { people, kept, ignored, hasClass: 'className' in map };
@@ -683,6 +693,7 @@ $('#restore-file').onchange = async e => {
     const r = await decryptText(await file.text(), pw);
     const d = migrate(r.data);
     if (!confirm(`Replace current data with this backup?\n\nBackup has ${d.students.length} students, ${d.employers.length} employers, last changed ${new Date(d.meta.updated).toLocaleString('en-GB')}.\n\nThe current data is already in the backups folder, so this can be undone.`)) return;
+    delete d.meta.truncated;
     db = d;           // keeps the current password and key
     changed();
     alert('Restored.');
@@ -696,7 +707,7 @@ const csvCell = v => {
 };
 $('#btn-export-csv').onclick = () => {
   if (!confirm('The CSV file will NOT be encrypted. Continue?')) return;
-  const head = ['Student number', 'First name', 'Last name', 'College email', 'Class', 'Stage', 'Employer', 'Start', 'End', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Parental consent', 'Notes'];
+  const head = ['Student number', 'First name', 'Surname initial', 'College email', 'Class', 'Stage', 'Employer', 'Start', 'End', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Parental consent', 'Notes'];
   const rows = [...db.students].sort(sortByName).map(s => [s.studentNumber, s.firstName, s.lastName, s.collegeEmail, className(s.classId), stageOf(s), employer(s.employerId)?.name ?? '',
     s.startDate, s.endDate, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.riskAssessment ? 'Yes' : 'No', s.parentConsent ? 'Yes' : 'No', s.notes]);
   download(`placements-${todayISO()}.csv`, '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
