@@ -11,16 +11,16 @@ const DEFAULT_SETTINGS = { targetHours: 315, contactMonths: 3, sickAllowance: 35
 // Stored stages. "On placement" is worked out (Arranged + start date reached), not stored.
 const STATUSES = ['No placement', 'Arranged', 'Completed'];
 const STAGES = [
-  { key: 'No placement', label: 'No placement yet', colour: '#d98b00' },
-  { key: 'Arranged',     label: 'Arranged, not started', colour: '#7a55d1' },
-  { key: 'On placement', label: 'On placement', colour: '#0f6b3a' },
-  { key: 'Completed',    label: 'Completed', colour: '#2456c9' },
+  { key: 'No placement', label: 'No placement yet', colour: '#e8890c' },
+  { key: 'Arranged',     label: 'Arranged, not started', colour: '#8b5cf6' },
+  { key: 'On placement', label: 'On placement', colour: '#10a374' },
+  { key: 'Completed',    label: 'Completed', colour: '#3b82f6' },
 ];
 const LEGACY_STATUS = { 'Withdrawn': 'No placement', 'Not started': 'No placement', 'Searching': 'No placement', 'Employer contacted': 'No placement', 'Awaiting paperwork': 'No placement', 'Confirmed': 'Arranged' };
 const COLOUR = Object.fromEntries(STAGES.map(s => [s.key, s.colour]));
 const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.key, s.label]));
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const CLASS_PALETTE = ['#2456c9', '#d14d72', '#0f8b8d', '#e07b00', '#7a55d1', '#5b8c2a', '#8a5a2b', '#3d4f7c', '#c2185b', '#00897b'];
+const CLASS_PALETTE = ['#4f46e5', '#e11d48', '#0891b2', '#ca8a04', '#db2777', '#0d9488', '#65a30d', '#9333ea', '#ea580c', '#475569'];
 
 /* ---------- State (memory only) ---------- */
 let dir = null, key = null, salt = null, kdfIter = KDF_ITERATIONS, db = null;
@@ -466,9 +466,9 @@ function renderDashboard() {
     ['On placement', count['On placement'], 'On placement', COLOUR['On placement']],
     ['Arranged', count['Arranged'], 'Arranged, not started', COLOUR['Arranged']],
     ['No placement', count['No placement'], 'No placement yet', COLOUR['No placement']],
-    ['late', late.length, "Won't meet hours in time", '#b3261e'],
-    ['contacts', due.length, 'Employer contacts due', '#c26a1b'],
-    ['', list.length, 'Students' + (c ? ' in ' + className(c) : ''), '#1d2330'],
+    ['late', late.length, "Won't meet hours in time", '#e11d48'],
+    ['contacts', due.length, 'Employer contacts due', '#f97316'],
+    ['', list.length, 'Students' + (c ? ' in ' + className(c) : ''), '#4f46e5'],
   ];
   $('#kpis').innerHTML = tiles.map(([k, n, label, col]) =>
     `<button class="kpi" data-k="${esc(k)}" data-c="${col}"><b>${n}</b><span>${esc(label)}</span></button>`).join('');
@@ -506,12 +506,12 @@ function renderDashboard() {
 
   // Needs attention: employer contacts first, then student issues
   const items = [];
-  for (const { e, i } of due) items.push(`<li><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: contact due${i.last ? ` (last ${esc(fmtDate(i.last, true))})` : ' (never contacted)'}</button>
+  for (const { e, i } of due) items.push(`<li class="lv-contact"><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: contact due${i.last ? ` (last ${esc(fmtDate(i.last, true))})` : ' (never contacted)'}</button>
       <button class="small-btn" data-log="${esc(e.id)}">Contacted today</button></li>`);
   const yearAgoISO = addDays(today, -365), soonISO = addDays(today, 14);
   for (const s of list) {
     const name = nameOf(s), h = H.get(s.id), deadline = cls(s.classId)?.deadline;
-    const add = t => items.push(`<li><button class="link" data-id="${esc(s.id)}">${esc(name)}: ${esc(t)}</button></li>`);
+    const add = (t, lv = 'admin') => items.push(`<li class="lv-${lv}"><button class="link" data-id="${esc(s.id)}">${esc(name)}: ${esc(t)}</button></li>`);
     if (s.status === 'Arranged') {
       if (!s.employerId) add('arranged but no employer set');
       if (!s.startDate || !s.days?.length || !+s.hoursPerDay) add('start date, days or hours missing');
@@ -519,13 +519,13 @@ function renderDashboard() {
       if (!s.riskAssessment) add('risk assessment not done');
       const e = employer(s.employerId);
       if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) add(`${e.name} H&S / insurance check missing or over a year old`);
-      if (h.ready && h.endShort > 0) add(`ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} h short of ${h.target}`);
-      else if (h.ready && deadline && h.finish && h.finish > deadline) add(`reaches ${h.target} h on ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`);
-      if (h.complete) add(`should have reached ${h.target} h. Check timesheets and mark Completed`);
-      if (h.sick > (+db.settings.sickAllowance || 0)) add(`${fmtHours(h.sick)} h sick, over the ${db.settings.sickAllowance} h allowance. ${fmtHours(h.sick - db.settings.sickAllowance)} h to make up`);
+      if (h.ready && h.endShort > 0) add(`ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} h short of ${h.target}`, 'crit');
+      else if (h.ready && deadline && h.finish && h.finish > deadline) add(`reaches ${h.target} h on ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`, 'crit');
+      if (h.complete) add(`should have reached ${h.target} h. Check timesheets and mark Completed`, 'good');
+      if (h.sick > (+db.settings.sickAllowance || 0)) add(`${fmtHours(h.sick)} h sick, over the ${db.settings.sickAllowance} h allowance. ${fmtHours(h.sick - db.settings.sickAllowance)} h to make up`, 'crit');
       if (+s.confirmedHours && h.ready && s.confirmedOn) {
         const exp = hoursFor(s, s.confirmedOn).expected;
-        if (+s.confirmedHours < exp - 14) add(`${fmtHours(+s.confirmedHours)} h confirmed vs ${fmtHours(exp)} h expected by ${fmtDate(s.confirmedOn)}`);
+        if (+s.confirmedHours < exp - 14) add(`${fmtHours(+s.confirmedHours)} h confirmed vs ${fmtHours(exp)} h expected by ${fmtDate(s.confirmedOn)}`, 'crit');
       }
     }
   }
@@ -535,7 +535,7 @@ function renderDashboard() {
     if (!n || !k.deadline) continue;
     const weeks = Math.max(0, Math.floor(daysBetween(today, k.deadline) / 7));
     const perWeek = weeks ? Math.ceil(targetFor({ classId: k.id }) / weeks * 2) / 2 : null;
-    items.push(`<li><button class="link" data-cls="${esc(k.id)}">${esc(k.name)}: ${n} with no placement. ${weeks} weeks to the ${esc(fmtDate(k.deadline, true))} deadline${perWeek ? `, so new placements need about ${fmtHours(perWeek)} h a week` : ''}</button></li>`);
+    items.push(`<li class="lv-crit"><button class="link" data-cls="${esc(k.id)}">${esc(k.name)}: ${n} with no placement. ${weeks} weeks to the ${esc(fmtDate(k.deadline, true))} deadline${perWeek ? `, so new placements need about ${fmtHours(perWeek)} h a week` : ''}</button></li>`);
   }
   const soonContacts = contacts.filter(x => x.i.soon);
   if (soonContacts.length) items.push(`<li class="muted">Coming up: ${soonContacts.map(x => `${esc(x.e.name)} ${esc(fmtDate(x.i.due))}`).join(', ')}</li>`);
