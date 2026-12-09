@@ -25,6 +25,7 @@ const CLASS_PALETTE = ['#4f46e5', '#e11d48', '#0891b2', '#ca8a04', '#db2777', '#
 /* ---------- State (memory only) ---------- */
 let dir = null, key = null, salt = null, kdfIter = KDF_ITERATIONS, db = null;
 let dirty = false, saveTimer = null, saveChain = Promise.resolve(), idleTimer = null, lastSaved = null;
+let knownModified = 0;   // lastModified of the data file as we last read or wrote it
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -97,6 +98,11 @@ async function decryptText(text, pw) {
 }
 
 /* ---------- Files ---------- */
+async function fileModified(d, name) {
+  try { return (await (await d.getFileHandle(name)).getFile()).lastModified; }
+  catch (e) { if (e.name === 'NotFoundError') return 0; throw e; }
+}
+class SaveConflict extends Error {}
 async function readText(d, name) {
   try { return await (await (await d.getFileHandle(name)).getFile()).text(); }
   catch (e) { if (e.name === 'NotFoundError') return null; throw e; }
@@ -134,6 +140,7 @@ function saveNow() {
   clearTimeout(saveTimer);
   saveChain = saveChain.then(doSave).catch(err => {
     dirty = true;
+    if (err instanceof SaveConflict) return resolveConflict();
     setStatus('NOT SAVED: ' + err.message, 'error');
     alert('Saving to the data folder failed:\n\n' + err.message + '\n\nYour changes are still on screen. Check the folder is available (OneDrive running, drive connected), then make any change to retry, or use "Download encrypted backup".');
   });
@@ -141,9 +148,12 @@ function saveNow() {
 }
 async function doSave() {
   if (!dirty || !key) return;
+  const onDisk = await fileModified(dir, DATA_FILE);
+  if (knownModified && onDisk && onDisk !== knownModified) throw new SaveConflict('Someone else has saved changes');
   dirty = false;
   const text = await encryptDb();
   await writeText(dir, DATA_FILE, text);
+  knownModified = await fileModified(dir, DATA_FILE);
   const now = new Date();
   const stamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 23);
   const backups = await dir.getDirectoryHandle('backups', { create: true });
@@ -197,6 +207,7 @@ $('#lock-unlock').onsubmit = async e => {
     if (text === null) return showLockPanel('lock-setup');
     const r = await decryptText(text, form.pw.value);
     key = r.key; salt = r.salt; kdfIter = r.iter; db = migrate(r.data);
+    knownModified = await fileModified(dir, DATA_FILE);
     form.reset();
     openApp();
     if (db.meta.truncated) { delete db.meta.truncated; changed(); }
@@ -217,6 +228,7 @@ $('#lock-setup').onsubmit = async e => {
     kdfIter = KDF_ITERATIONS;
     key = await deriveKey(form.pw.value, salt, kdfIter);
     db = migrate({});
+    knownModified = 0;
     form.reset();
     dirty = true;
     await saveNow();
@@ -224,9 +236,56 @@ $('#lock-setup').onsubmit = async e => {
   } catch (err) { msg.textContent = err.message; }
 };
 
+/* Decrypt a newer copy of the data file with the key already in memory (same password). */
+async function decryptWithCurrentKey(text) {
+  const f = JSON.parse(text);
+  if (f.salt !== b64(salt) || f.iter !== kdfIter) return null;     // password was changed elsewhere
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, key, unb64(f.ct));
+  return migrate(JSON.parse(td.decode(pt)));
+}
+
+/* Someone else saved since we loaded. Keep a copy of ours, then let the user choose. */
+async function resolveConflict() {
+  setStatus('Not saved: someone else changed the data', 'error');
+  const mine = await encryptDb();
+  download(`placements-my-unsaved-changes-${todayISO()}.enc.json`, mine, 'application/json');
+  const loadTheirs = confirm('Someone else saved changes to the data while you had it open.\n\n'
+    + 'Your version has been downloaded as a backup file, so nothing is lost.\n\n'
+    + 'OK: load their newer version (recommended), then redo your last change.\n'
+    + 'Cancel: overwrite their changes with yours.');
+  if (loadTheirs) return reloadFromDisk('Loaded the newer version.');
+  knownModified = await fileModified(dir, DATA_FILE);
+  dirty = true;
+  saveNow();
+}
+
+/* Load the current file from the folder, e.g. after a colleague saved. */
+async function reloadFromDisk(message) {
+  try {
+    const text = await readText(dir, DATA_FILE);
+    const d = text && await decryptWithCurrentKey(text);
+    if (!d) { alert('The password was changed by someone else. Unlock again with the new password.'); dirty = false; return lock(); }
+    db = d; dirty = false;
+    knownModified = await fileModified(dir, DATA_FILE);
+    $$('dialog[open]').forEach(x => { x.returnValue = ''; x.close(); });
+    setStatus('Up to date ' + new Date().toLocaleTimeString('en-GB'), 'ok');
+    render();
+    if (message) toast(message);
+  } catch (err) { setStatus('Could not reload: ' + err.message, 'error'); }
+}
+
+/* When you come back to the tab, pick up changes a colleague saved (only if you have none pending). */
+async function checkForOthersChanges() {
+  if (!db || !dir || dirty || $$('dialog[open]').length) return;
+  const onDisk = await fileModified(dir, DATA_FILE).catch(() => 0);
+  if (onDisk && knownModified && onDisk !== knownModified) reloadFromDisk('Loaded changes saved by someone else.');
+}
+window.addEventListener('focus', checkForOthersChanges);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForOthersChanges(); });
+
 async function lock() {
   if (dirty) await saveNow();
-  key = null; db = null; salt = null;
+  key = null; db = null; salt = null; knownModified = 0;
   clearTimeout(idleTimer);
   for (const id of ['kpis', 'class-bars', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list'])
     $('#' + id).innerHTML = '';
