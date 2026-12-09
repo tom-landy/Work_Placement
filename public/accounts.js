@@ -37,13 +37,14 @@ const STUDENT_LABELS = {
   status: 'stage', employerId: 'employer', startDate: 'start date', endDate: 'end date', days: 'days', hoursPerDay: 'hours per day',
   priorHours: 'earlier hours', confirmedHours: 'confirmed hours', confirmedOn: 'confirmed on', supervisor: 'supervisor',
   supervisorPhone: 'supervisor phone', supervisorEmail: 'supervisor email',
-  parentConsent: 'agreement signed', notes: 'notes', absences: 'absences',
+  parentConsent: 'agreement signed', notes: 'notes', absences: 'absences', extraDays: 'extra days',
 };
 const EMPLOYER_LABELS = { name: 'name', sector: 'sector', address: 'address', postcode: 'postcode', contact: 'contact', phone: 'phone', email: 'email', notes: 'notes', contacts: 'contact log' };
 const CLASS_LABELS = { name: 'name', colour: 'colour', targetHours: 'hours required', deadline: 'deadline' };
 const SETTING_LABELS = { targetHours: 'hours required', contactMonths: 'contact reminder months', sickAllowance: 'sick hours allowed', holidays: 'other days off' };
 const IGNORE_KEYS = new Set(['id', 'created', 'updated']);
-const blankish = v => v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && !v.length) ? null : v;
+const blankish = v => v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && !v.length) ? null
+  : typeof v === 'string' && v.trim() !== '' && !isNaN(v) ? Number(v) : v;   // '7' and 7 are the same
 const same = (a, b) => JSON.stringify(blankish(a)) === JSON.stringify(blankish(b));
 const shown = v => (v === undefined || v === null || v === '') ? 'blank' : String(v);
 
@@ -53,7 +54,7 @@ function describeField(labels, k, a, b, ctx) {
   if (k === 'status') return { l, d: `${STAGE_LABEL[a] || shown(a)} → ${STAGE_LABEL[b] || shown(b)}` };
   if (k === 'employerId') return { l, d: `${ctx.emp(a)} → ${ctx.emp(b)}` };
   if (k === 'classId') return { l, d: `${ctx.cls(a)} → ${ctx.cls(b)}` };
-  if (k === 'absences' || k === 'contacts' || k === 'holidays') {
+  if (k === 'absences' || k === 'extraDays' || k === 'contacts' || k === 'holidays') {
     const n = (b || []).length - (a || []).length;
     return { l, d: n > 0 ? `${n} added` : n < 0 ? `${-n} removed` : 'edited' };
   }

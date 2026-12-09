@@ -241,6 +241,8 @@
 <dialog id="dlg-student">
   <form method="dialog" id="form-student" class="stack">
     <div class="row"><h2 data-title class="grow">Student</h2><button type="button" id="abs-sick-top" class="small-btn">Mark sick today</button></div>
+    <div class="stu-cols">
+    <div class="stu-left">
     <div class="grid2">
       <label>First name <input name="firstName" required></label>
       <label>Surname initial <input name="lastName" required maxlength="1" pattern="[A-Za-z]" title="One letter"></label>
@@ -272,24 +274,32 @@
       <label>Confirmed hours (timesheets) <input type="number" name="confirmedHours" min="0" step="0.5"></label>
       <label>Confirmed as of <input type="date" name="confirmedOn"></label>
       <p class="span2 calc" id="stu-calc"></p>
-      <div class="span2 absences">
-        <div class="row"><h3 id="absence-h" class="grow">Absences</h3><button type="button" id="abs-sick-today" class="small-btn">Sick today</button></div>
-        <div class="row">
-          <input type="date" id="abs-date" aria-label="Absence date">
-          <select id="abs-type" aria-label="Absence type"><option>Sick</option><option>Other absence</option></select>
-          <input type="number" id="abs-hours" min="0.25" max="12" step="0.25" class="w6" aria-label="Hours missed" placeholder="Hours">
-          <button type="button" id="abs-add">Add absence</button>
-        </div>
-        <p id="abs-summary" class="muted small"></p>
-        <ul id="abs-list" class="log"></ul>
-        <small class="muted">Record the date and hours only, not the reason for illness.</small>
-      </div>
       <label>Workplace supervisor <input name="supervisor"></label>
       <label>Supervisor phone <input name="supervisorPhone" type="tel"></label>
       <label class="span2">Supervisor email <input name="supervisorEmail" type="email"></label>
       <label class="check"><input type="checkbox" name="parentConsent"> Placement agreement signed</label>
       <label class="span2">Notes <textarea name="notes" rows="3"></textarea>
         <small class="muted">Avoid health, SEN or other special category details unless they are needed for the placement.</small></label>
+    </div>
+    </div>
+    <div class="stu-right">
+      <div class="absences">
+        <div class="row"><h3 id="absence-h" class="grow">Attendance</h3><button type="button" id="abs-sick-today" class="small-btn">Sick today</button></div>
+        <p class="muted small">Every placement day counts as worked unless you change it. Click a day to cycle it: <span class="att-key worked">✓</span> worked, <span class="att-key sick">S</span> sick, <span class="att-key absent">✗</span> absent. Click any other day to add an <span class="att-key extra">+</span> extra day.</p>
+        <div id="att-cal" class="att-cal"></div>
+        <p id="abs-summary" class="muted small"></p>
+        <details class="part-day"><summary>Part-day absence (e.g. left at lunchtime)</summary>
+        <div class="row">
+          <input type="date" id="abs-date" aria-label="Absence date">
+          <select id="abs-type" aria-label="Absence type"><option>Sick</option><option>Other absence</option></select>
+          <input type="number" id="abs-hours" min="0.25" max="12" step="0.25" class="w6" aria-label="Hours missed" placeholder="Hours">
+          <button type="button" id="abs-add">Add absence</button>
+        </div>
+        <ul id="abs-list" class="log"></ul>
+        </details>
+        <small class="muted">Record the date and hours only, not the reason for illness.</small>
+      </div>
+    </div>
     </div>
     <div class="row">
       <button type="button" class="danger" data-delete>Delete</button>

@@ -457,6 +457,7 @@ function migrate(d) {
   for (const st of d.students) {
     st.days ??= [];
     st.absences ??= [];
+    st.extraDays ??= [];
     delete st.riskAssessment;
     st.status = LEGACY_STATUS[st.status] ?? (STATUSES.includes(st.status) ? st.status : 'No placement');
     const ini = initialOf(st.lastName);
@@ -521,7 +522,7 @@ function hoursFor(s, today = todayISO()) {
   const days = new Set((s.days || []).map(Number));
   const counting = ['Arranged', 'Completed'].includes(s.status);
   const out = { target, prior, expected: prior, finish: null, perWeek: days.size * hpd, complete: prior >= target, endShort: null, ready: false,
-    sick: 0, sickCounted: 0, otherAbsent: 0, lost: 0 };
+    sick: 0, sickCounted: 0, otherAbsent: 0, lost: 0, extra: 0 };
   if (!counting || !s.startDate || !days.size || !hpd) return out;
   out.ready = true;
   // Absences: sick hours count towards the target up to the allowance; anything over it, and other absences, are lost.
@@ -531,6 +532,7 @@ function hoursFor(s, today = todayISO()) {
     cur[a.type === 'Sick' ? 'sick' : 'other'] += +a.hours || 0;
     absent.set(a.date, cur);
   }
+  const extras = new Map((s.extraDays || []).map(x => [x.date, +x.hours || hpd]));
   const allowance = +db.settings.sickAllowance || 0;
   let sickUsed = 0;
   let total = prior, iso = s.startDate;
@@ -548,6 +550,10 @@ function hoursFor(s, today = todayISO()) {
         if (iso <= today) { out.sick += sick; out.sickCounted += counted; out.otherAbsent += other; out.lost += sick - counted + other; }
       }
       total += worked;
+      if (!out.finish && total >= target) out.finish = iso;
+    } else if (extras.has(iso)) {               // worked on a day they don't normally attend
+      total += extras.get(iso);
+      if (iso <= today) out.extra += extras.get(iso);
       if (!out.finish && total >= target) out.finish = iso;
     }
     if (iso === today) out.expected = total;
@@ -929,8 +935,28 @@ function editStudent(id, focus) {
   for (const d of DAY_KEYS) form['d' + d].checked = (base.days || []).map(Number).includes(d);
   $('[data-title]', form).textContent = existing ? 'Edit student' : 'Add student';
 
-  // Absences: edited as a copy, kept on Save
+  // Absences and extra days: edited as copies, kept on Save
   const absences = (base.absences ?? []).map(x => ({ ...x }));
+  const extraDays = (base.extraDays ?? []).map(x => ({ ...x }));
+  // Calendar clicks: placement day cycles worked -> sick -> absent -> worked; other days toggle an extra day
+  $('#att-cal').onclick = e => {
+    const cell = e.target.closest('[data-date]');
+    if (!cell) return;
+    const date = cell.dataset.date, hpd = +form.hoursPerDay.value || 0;
+    if (cell.dataset.kind === 'sched') {
+      const cur = absences.filter(x => x.date === date);
+      const state = !cur.length ? 'worked' : cur.some(x => x.type === 'Sick') ? 'sick' : 'absent';
+      for (const x of cur) absences.splice(absences.indexOf(x), 1);
+      if (state === 'worked') absences.push({ id: uid(), date, type: 'Sick', hours: hpd });
+      else if (state === 'sick') absences.push({ id: uid(), date, type: 'Other absence', hours: hpd });
+    } else {
+      const i = extraDays.findIndex(x => x.date === date);
+      if (i >= 0) extraDays.splice(i, 1);
+      else if (!hpd) return alert('Set hours per day first.');
+      else extraDays.push({ date, hours: hpd });
+    }
+    preview();
+  };
   $('#abs-date').value = todayISO();
   $('#abs-type').value = 'Sick';
   $('#abs-hours').value = base.hoursPerDay || '';
@@ -952,6 +978,7 @@ function editStudent(id, focus) {
     const s = readForm(form, { ...base });
     s.days = DAY_KEYS.filter(d => form['d' + d].checked);
     s.absences = absences;
+    s.extraDays = extraDays;
     return s;
   };
   const preview = () => {
@@ -973,6 +1000,8 @@ function editStudent(id, focus) {
       ? `Sick: <strong>${fmtHours(sickAll)} h</strong> of ${allowance} h allowance${sickAll > allowance ? ` <span class="error">(${fmtHours(sickAll - allowance)} h over, to be made up)</span>` : ` (${fmtHours(allowance - sickAll)} h left)`}.` +
         (h.ready && h.lost ? ` ${fmtHours(h.lost)} h taken off expected hours so far.` : '')
       : 'No absences recorded.';
+    if (h.ready && h.extra) $('#abs-summary').innerHTML += ` Extra days: <strong>${fmtHours(h.extra)} h</strong> added.`;
+    renderAttendance(s);
     $('#abs-list').innerHTML = absences.map(x => `<li><strong>${esc(fmtDate(x.date, true))}</strong> ${esc(x.type)}, ${fmtHours(x.hours)} h
       ${s.days.length && !s.days.includes(dateOf(x.date).getDay()) ? '<span class="warn">(not an attendance day, ignored)</span>' : ''}
       ${isBankHoliday(x.date) ? '<span class="warn">(bank holiday, ignored)</span>' : ''}
@@ -996,6 +1025,7 @@ function editStudent(id, focus) {
     s.days = DAY_KEYS.filter(d => s['d' + d]);
     for (const d of DAY_KEYS) delete s['d' + d];
     s.absences = absences;
+    s.extraDays = extraDays.filter(x => x.date >= (s.startDate || ''));
     s.lastName = initialOf(s.lastName);
     s.updated = new Date().toISOString();
     if (!existing) db.students.push(s);
@@ -1013,6 +1043,43 @@ function editStudent(id, focus) {
   }
 }
 $('#btn-add-student').onclick = () => editStudent(null);
+
+/* Month calendars from the start date to today (or the end date), newest month last. */
+function renderAttendance(s) {
+  const el = $('#att-cal');
+  const hpd = +s.hoursPerDay || 0, days = new Set((s.days || []).map(Number));
+  if (!s.startDate || !days.size || !hpd) { el.innerHTML = '<p class="muted small">Set the start date, days and hours per day to see the calendar.</p>'; return; }
+  const today = todayISO();
+  const last = s.endDate && s.endDate < today ? s.endDate : today;
+  if (s.startDate > today) { el.innerHTML = `<p class="muted small">The placement starts ${esc(fmtDate(s.startDate, true))}. Days can be marked once it has started.</p>`; return; }
+  const abs = new Map();
+  for (const a of s.absences || []) { const c = abs.get(a.date) || []; c.push(a); abs.set(a.date, c); }
+  const extra = new Set((s.extraDays || []).map(x => x.date));
+  const months = [];
+  for (let m = dateOf(s.startDate.slice(0, 8) + '01'); isoOf(m) <= last; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) months.push(new Date(m));
+  el.innerHTML = months.map(m => {
+    const y = m.getFullYear(), mo = m.getMonth(), n = new Date(y, mo + 1, 0).getDate();
+    const lead = (m.getDay() + 6) % 7;                       // Monday first
+    let cells = '<span class="dn">M</span><span class="dn">T</span><span class="dn">W</span><span class="dn">T</span><span class="dn">F</span><span class="dn">S</span><span class="dn">S</span>' + '<span></span>'.repeat(lead);
+    for (let d = 1; d <= n; d++) {
+      const iso = isoOf(new Date(y, mo, d));
+      if (iso < s.startDate || iso > last) { cells += `<span class="att-day off">${d}</span>`; continue; }
+      const sched = days.has(dateOf(iso).getDay()) && !inHoliday(iso);
+      if (sched) {
+        const a = abs.get(iso) || [];
+        const hrs = a.reduce((t, x) => t + (+x.hours || 0), 0);
+        const st = !a.length ? 'worked' : a.some(x => x.type === 'Sick') ? 'sick' : 'absent';
+        const part = a.length && hrs < hpd ? ` part" title="${esc(fmtDate(iso, true))}: ${fmtHours(hrs)} h ${st}` : `" title="${esc(fmtDate(iso, true))}: ${st}`;
+        cells += `<button type="button" class="att-day ${st}${part}" data-date="${iso}" data-kind="sched">${d}</button>`;
+      } else {
+        const hol = inHoliday(iso) ? ' hol' : '';
+        cells += `<button type="button" class="att-day ${extra.has(iso) ? 'extra' : 'none'}${hol}" data-date="${iso}" data-kind="other" title="${esc(fmtDate(iso, true))}${hol ? ' (bank holiday / day off)' : ''}${extra.has(iso) ? ': extra day worked' : ''}">${d}</button>`;
+      }
+    }
+    return `<div class="att-month"><div class="att-mname">${esc(m.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }))}</div><div class="att-grid">${cells}</div></div>`;
+  }).join('');
+  el.scrollTop = el.scrollHeight;
+}
 
 /* ---------- Import ----------
    Whitelist: only the columns below are ever read. Anything else in the paste

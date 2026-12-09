@@ -153,6 +153,31 @@ dialog.wide { width: min(1320px, 96vw); }
 .progress-card { margin-bottom: 1em; }
 .board { margin-bottom: 1.2em; }
 
+.att-cal { display: flex; flex-wrap: wrap; gap: 1em 1.4em; max-height: 24em; overflow: auto; padding: .2em; margin: .4em 0; }
+.att-month { width: 15.5em; }
+.att-mname { font-weight: 700; font-size: .85rem; margin-bottom: .3em; }
+.att-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.att-grid .dn { font-size: .7rem; color: var(--muted); text-align: center; }
+.att-day { padding: 0; height: 2em; font-size: .8rem; border-radius: 6px; border: 1px solid transparent; text-align: center; line-height: 2em; }
+span.att-day.off { color: #c4c4d4; }
+button.att-day.none { background: #fff; border-color: var(--line); color: var(--muted); }
+button.att-day.none.hol { background: repeating-linear-gradient(45deg, #f2f2f7, #f2f2f7 4px, #fff 4px, #fff 8px); }
+button.att-day.worked { background: #d9f4e8; color: #065f46; font-weight: 600; }
+button.att-day.sick { background: #fdecc8; color: #92400e; font-weight: 700; }
+button.att-day.absent { background: #fde2e2; color: #991b1b; font-weight: 700; text-decoration: line-through; }
+button.att-day.extra { background: #dbe8fe; color: #1e40af; font-weight: 700; }
+button.att-day.part { outline: 2px dashed currentColor; outline-offset: -3px; }
+button.att-day:hover { border-color: var(--accent, #4f46e5); }
+.att-key { display: inline-block; min-width: 1.4em; text-align: center; border-radius: 4px; font-weight: 700; }
+.att-key.worked { background: #d9f4e8; color: #065f46; } .att-key.sick { background: #fdecc8; color: #92400e; }
+.att-key.absent { background: #fde2e2; color: #991b1b; } .att-key.extra { background: #dbe8fe; color: #1e40af; }
+details.part-day summary { cursor: pointer; color: var(--muted); font-size: .85rem; margin: .3em 0; }
+#dlg-student { width: min(1380px, 97vw); }
+.stu-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 1.6em; align-items: start; }
+.stu-right { position: sticky; top: 0; border-left: 1px solid var(--line); padding-left: 1.6em; }
+.stu-right .absences { border-top: 0; padding-top: 0; margin-top: 0; }
+.stu-right .att-cal { max-height: 62vh; }
+
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
 
 .prog-cell { min-width: 150px; }
@@ -203,6 +228,7 @@ dialog.wide { width: min(1320px, 96vw); }
 .board .col.over { outline: 2px solid var(--c); background: #e2e5f0; }
 .drop-hint { color: var(--muted); opacity: .7; font-size: .8rem; margin: .3em 0; text-align: center; }
 
+@media (max-width: 1000px) { .stu-cols { grid-template-columns: 1fr; } .stu-right { position: static; border-left: 0; padding-left: 0; } }
 @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } .span2 { grid-column: auto; } .top { flex-wrap: wrap; } }
 
 /* Needs attention levels: colour on the left edge only */
@@ -214,3 +240,6 @@ dialog.wide { width: min(1320px, 96vw); }
 /* Dropping a file anywhere on the page */
 body.file-over::after { content: "Drop the placement agreement to import it"; position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 16px;
   background: rgba(238, 240, 255, .9); display: grid; place-items: center; font-size: 1.3rem; font-weight: 600; color: var(--accent-dark); z-index: 20; pointer-events: none; }
+
+/* The Attendance column has its own "Sick today" button */
+#abs-sick-top { display: none; }
