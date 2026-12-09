@@ -8,31 +8,39 @@
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const STOP_AT = /^(job profile|student details sheet)/i;
 
-/* Minimal .docx reader: find word/document.xml in the zip and inflate it with the browser's own DecompressionStream. */
-async function readDocxParagraphs(file) {
+/* Minimal zip reader: find one file inside a .docx/.xlsx and inflate it with the browser's own DecompressionStream. */
+async function zipEntries(file) {
   const buf = new Uint8Array(await file.arrayBuffer());
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('This is not a Word (.docx) file.');
-  const count = dv.getUint16(eocd + 10, true);
-  let p = dv.getUint32(eocd + 16, true), entry = null;
+  if (eocd < 0) return null;
+  const count = dv.getUint16(eocd + 10, true), entries = new Map();
+  let p = dv.getUint32(eocd + 16, true);
   for (let n = 0; n < count && dv.getUint32(p, true) === 0x02014b50; n++) {
     const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
     const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commentLen = dv.getUint16(p + 32, true);
     const offset = dv.getUint32(p + 42, true);
-    if (td.decode(buf.subarray(p + 46, p + 46 + nameLen)) === 'word/document.xml') { entry = { method, size, offset }; break; }
+    entries.set(td.decode(buf.subarray(p + 46, p + 46 + nameLen)), { method, size, offset });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  if (!entry) throw new Error('No Word document found inside this file.');
-  const start = entry.offset + 30 + dv.getUint16(entry.offset + 26, true) + dv.getUint16(entry.offset + 28, true);
-  const data = buf.subarray(start, start + entry.size);
-  let xml;
-  if (entry.method === 0) xml = td.decode(data);
-  else if (entry.method === 8) xml = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-  else throw new Error('This .docx uses an unsupported compression method.');
+  return async name => {
+    const entry = entries.get(name);
+    if (!entry) return null;
+    const s = entry.offset + 30 + dv.getUint16(entry.offset + 26, true) + dv.getUint16(entry.offset + 28, true);
+    const data = buf.subarray(s, s + entry.size);
+    if (entry.method === 0) return td.decode(data);
+    if (entry.method === 8) return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    throw new Error('This file uses an unsupported compression method.');
+  };
+}
+async function readDocxParagraphs(file) {
+  const read = await zipEntries(file);
+  if (!read) throw new Error('This is not a Word (.docx) file.');
+  const xml = await read('word/document.xml');
+  if (xml === null) throw new Error('No Word document found inside this file.');
 
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const paras = [];
@@ -272,5 +280,8 @@ document.addEventListener('drop', e => {
   document.body.classList.remove('file-over');
   if (!db || !e.dataTransfer?.files?.length) return;
   e.preventDefault();
-  importAgreements(e.dataTransfer.files);
+  const files = [...e.dataTransfer.files];
+  const sheets = files.filter(f => /\.xlsx$/i.test(f.name));
+  if (sheets.length) importTracker(sheets[0]);
+  if (files.some(f => /\.docx$/i.test(f.name)) || !sheets.length) importAgreements(files.filter(f => !/\.xlsx$/i.test(f.name)));
 });

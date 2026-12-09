@@ -139,6 +139,14 @@ td.nowrap, .nowrap { white-space: nowrap; }
 .log-scroll { max-height: 26rem; overflow: auto; margin-top: .8rem; }
 .log-scroll thead th { position: sticky; top: 0; z-index: 1; }
 
+dialog.wide { width: min(1150px, 96vw); }
+#tracker-table table { font-size: .88rem; }
+#tracker-table select { max-width: 15em; }
+.pill { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+.pill.orange { background: #fff1db; color: #9a5800; }
+.pill.green { background: #dcf5ea; color: #0b6b4a; }
+.row.end { justify-content: flex-end; margin-top: 1rem; }
+
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
 
 .prog-cell { min-width: 150px; }

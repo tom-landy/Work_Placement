@@ -43,7 +43,8 @@ const EMPLOYER_LABELS = { name: 'name', sector: 'sector', address: 'address', po
 const CLASS_LABELS = { name: 'name', colour: 'colour', targetHours: 'hours required', deadline: 'deadline' };
 const SETTING_LABELS = { targetHours: 'hours required', contactMonths: 'contact reminder months', sickAllowance: 'sick hours allowed', holidays: 'other days off' };
 const IGNORE_KEYS = new Set(['id', 'created', 'updated']);
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const blankish = v => v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && !v.length) ? null : v;
+const same = (a, b) => JSON.stringify(blankish(a)) === JSON.stringify(blankish(b));
 const shown = v => (v === undefined || v === null || v === '') ? 'blank' : String(v);
 
 function describeField(labels, k, a, b, ctx) {

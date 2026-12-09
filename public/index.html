@@ -11,6 +11,7 @@
 <script src="app.js" defer></script>
 <script src="agreement.js" defer></script>
 <script src="accounts.js" defer></script>
+<script src="tracker.js" defer></script>
 </head>
 <body>
 
@@ -87,6 +88,7 @@
     <section id="view-overview" class="view">
       <div class="toolbar">
         <h2 class="grow">Dashboard <small id="dash-date" class="muted"></small></h2>
+        <button class="btn-tracker" title="Read the placement coordinator's tracker spreadsheet (.xlsx): orange and green rows">Import coordinator sheet</button>
         <button class="btn-agreement" title="Read a Word placement agreement and fill in the employer and placement details">Import agreement</button>
         <select id="d-class"></select>
       </div>
@@ -120,6 +122,7 @@
         <select id="f-status"></select>
         <input id="f-search" type="search" placeholder="Search name, number, employer, notes">
         <span class="spacer"></span>
+        <button class="btn-tracker" title="Read the placement coordinator's tracker spreadsheet (.xlsx): orange and green rows">Import coordinator sheet</button>
         <button class="btn-agreement">Import agreement</button>
         <button id="btn-import">Import students</button>
         <button id="btn-add-student" class="primary">Add student</button>
@@ -352,6 +355,21 @@
 <input type="file" id="agreement-file" accept=".docx" multiple hidden>
 
 <!-- Placement agreement review -->
+<dialog id="dlg-tracker" class="wide">
+  <form method="dialog">
+    <h2>Import coordinator sheet</h2>
+    <p id="tracker-summary" class="muted"></p>
+    <p class="muted">Orange and green rows set the student to Arranged (On placement once the start date is reached). A tick in ELI / H&amp;S marks the risk assessment and insurance as done. Nothing is blanked out. Notes, ages and towns in the sheet are not read.</p>
+    <div id="tracker-warn"></div>
+    <div id="tracker-table" class="table-wrap"></div>
+    <div class="row end">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="apply" class="primary">Apply ticked rows</button>
+    </div>
+  </form>
+</dialog>
+<input type="file" id="tracker-file" accept=".xlsx" hidden>
+
 <dialog id="dlg-agreement">
   <form method="dialog" id="form-agreement" class="stack" autocomplete="off">
     <h2>Placement agreement</h2>

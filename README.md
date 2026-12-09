@@ -18,6 +18,19 @@ For each student it records the employer, which days they attend, hours per day 
 - Dropping on **On placement** sets the start date to today if there isn't one (or asks before moving a future start date). Dragging back to **Arranged** asks before clearing the start date.
 - **Sickness:** open a student and press **Mark sick today**, or add any date under Absences (Sick or Other absence, with hours). Up to 35 sick hours still count towards the target (DfE guidance, changeable in Settings). Sick hours over that, and other absences, are taken off expected hours and push the finish date back. Record the date and hours only, not the illness.
 
+## Importing the coordinator's tracker sheet
+
+**Import coordinator sheet** (Dashboard or Students, or drag the .xlsx onto the page) reads the coordinator's spreadsheet in the browser. The file never leaves the PC.
+
+- Rows coloured **orange** (arranged, going through checks) or **green** (confirmed) set the student to Arranged. They show as On placement once the start date is reached. Uncoloured rows are left alone.
+- From each coloured row it takes the employer (a trailing "- TBC" is dropped), the contact name, phone and email, the days, and the start date from "Due out" (for example "10 NOV 26 onwards").
+- A tick in **ELI / H&S on file** marks the student's risk assessment as done and sets the employer's H&S / insurance date to today, if it has none.
+- A tick in the agreement column marks the agreement signed. A note there (such as "sent out") does not.
+- Students are matched by first name and surname initial. Unmatched rows can be matched by hand in the review table. Nothing is applied until you click **Apply ticked rows**, and nothing is blanked out.
+- It warns about students the app has as arranged but the sheet shows with no placement. It doesn't change them.
+- **Not read:** the Notes column, and the age and town under each student's name. Hours per day aren't in the sheet, so set them per student.
+- Columns are found by their headings (Student, Placement, Placement Contact Details, ELI / H&S on file, Placement Agreement…, Placement Day, Due out), so the order can change.
+
 ## Importing placement agreements
 
 Press **Import agreement** (Dashboard or Students) or drag one or more `.docx` agreements onto the page. The file is read in the browser on this PC and is never uploaded. The app picks out the employer, student, placement dates, workplace address and postcode, working days, hours (from start and finish times, or weekly hours), and the line manager's name, phone and email. It shows them in a form to check before saving. Saving creates or updates the employer, never blanking existing details, links the student and sets them to Arranged.
