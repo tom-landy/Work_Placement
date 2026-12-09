@@ -23,7 +23,11 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CLASS_PALETTE = ['#4f46e5', '#e11d48', '#0891b2', '#ca8a04', '#db2777', '#0d9488', '#65a30d', '#9333ea', '#ea580c', '#475569'];
 
 /* ---------- State (memory only) ---------- */
-let dir = null, key = null, salt = null, kdfIter = KDF_ITERATIONS, db = null;
+let dir = null, key = null, db = null;
+let kid = null;          // id of the current data key (changes when a user is removed)
+let fileUsers = [];      // per-user key entries from the data file header
+let me = null;           // signed-in account {id, email, initials}
+let pendingLegacy = null; // data from an old single-password file, waiting to be converted
 let dirty = false, saveTimer = null, saveChain = Promise.resolve(), idleTimer = null, lastSaved = null;
 let knownModified = 0;   // lastModified of the data file as we last read or wrote it
 
@@ -75,26 +79,83 @@ function b64(bytes) {
 }
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-async function deriveKey(pw, saltBytes, iterations) {
+/*
+  File format v2 (user accounts):
+  - One random AES-GCM data key encrypts the data.
+  - Each user has an RSA-OAEP key pair. The data key is wrapped with their public key;
+    their private key is wrapped with a key derived from their password (PBKDF2-SHA256).
+  - So any signed-in user can add a user or reset a password without knowing anyone else's,
+    and removing a user means making a new data key and wrapping it for everyone left.
+*/
+const RSA = { name: 'RSA-OAEP', hash: 'SHA-256' };
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const normEmail = e => String(e || '').trim().toLowerCase();
+const userId = async email => hex(await crypto.subtle.digest('SHA-256', te.encode('wp-user:' + normEmail(email))));
+const newKid = () => hex(crypto.getRandomValues(new Uint8Array(8)));
+
+async function passwordKey(pw, saltBytes, iterations, usages) {
   const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
-    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    base, { name: 'AES-GCM', length: 256 }, false, usages);
 }
+const newDataKey = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+
+/* A user's key entry: a new key pair, private half locked by their password, data key wrapped for them. */
+async function makeEntry(id, pw, dataKey) {
+  const pair = await crypto.subtle.generateKey({ ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['wrapKey', 'unwrapKey']);
+  const sl = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const kek = await passwordKey(pw, sl, KDF_ITERATIONS, ['wrapKey', 'unwrapKey']);
+  const priv = await crypto.subtle.wrapKey('pkcs8', pair.privateKey, kek, { name: 'AES-GCM', iv });
+  const pub = await crypto.subtle.exportKey('spki', pair.publicKey);
+  const dek = await crypto.subtle.wrapKey('raw', dataKey, pair.publicKey, RSA);
+  return { id, iter: KDF_ITERATIONS, salt: b64(sl), iv: b64(iv), priv: b64(new Uint8Array(priv)), pub: b64(new Uint8Array(pub)), dek: b64(new Uint8Array(dek)) };
+}
+/* Unlock a user's entry with their password and return the data key. */
+async function openEntry(entry, pw) {
+  const kek = await passwordKey(pw, unb64(entry.salt), entry.iter, ['wrapKey', 'unwrapKey']);
+  let priv;
+  try { priv = await crypto.subtle.unwrapKey('pkcs8', unb64(entry.priv), kek, { name: 'AES-GCM', iv: unb64(entry.iv) }, RSA, false, ['unwrapKey']); }
+  catch { throw new Error('Email or password is wrong.'); }
+  return crypto.subtle.unwrapKey('raw', unb64(entry.dek), priv, RSA, { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
+}
+/* New data key, wrapped for every remaining user with their public key. */
+async function rotateDataKey() {
+  const k = await newDataKey();
+  for (const u of fileUsers) {
+    const pub = await crypto.subtle.importKey('spki', unb64(u.pub), RSA, false, ['wrapKey']);
+    u.dek = b64(new Uint8Array(await crypto.subtle.wrapKey('raw', k, pub, RSA)));
+  }
+  key = k; kid = newKid();
+}
+
 async function encryptDb() {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify(db)));
-  return JSON.stringify({ format: 'wp-enc-v1', kdf: 'PBKDF2-SHA256', iter: kdfIter, salt: b64(salt), iv: b64(iv), ct: b64(new Uint8Array(ct)) });
+  return JSON.stringify({ format: 'wp-enc-v2', kid, users: fileUsers, iv: b64(iv), ct: b64(new Uint8Array(ct)) });
 }
-async function decryptText(text, pw) {
+function parseFile(text) {
   let f;
-  try { f = JSON.parse(text); } catch { throw new Error('That is not a placement data file.'); }
-  if (f.format !== 'wp-enc-v1') throw new Error('That is not a placement data file.');
-  const s = unb64(f.salt);
-  const k = await deriveKey(pw, s, f.iter);
-  let pt;
-  try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, k, unb64(f.ct)); }
-  catch { throw new Error('Wrong password.'); }
-  return { data: JSON.parse(td.decode(pt)), key: k, salt: s, iter: f.iter };
+  try { f = JSON.parse(text); } catch { f = null; }
+  if (!f || !['wp-enc-v1', 'wp-enc-v2'].includes(f.format)) throw new Error('That is not a placement data file.');
+  return f;
+}
+async function decryptWith(f, k) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, k, unb64(f.ct));
+  return JSON.parse(td.decode(pt));
+}
+/* Open a data file. v2: email + password. v1 (old single password): password only, returns legacy. */
+async function openFile(text, email, pw) {
+  const f = parseFile(text);
+  if (f.format === 'wp-enc-v1') {
+    const k = await passwordKey(pw, unb64(f.salt), f.iter, ['decrypt']);
+    try { return { legacy: true, data: await decryptWith(f, k) }; }
+    catch { throw new Error('Wrong password.'); }
+  }
+  const id = await userId(email);
+  const entry = f.users.find(u => u.id === id);
+  if (!entry) { await passwordKey(pw, new Uint8Array(16), 1000, ['decrypt']); throw new Error('Email or password is wrong.'); }
+  const k = await openEntry(entry, pw);
+  return { id, key: k, kid: f.kid, users: f.users, data: await decryptWith(f, k) };
 }
 
 /* ---------- Files ---------- */
@@ -151,6 +212,7 @@ async function doSave() {
   const onDisk = await fileModified(dir, DATA_FILE);
   if (knownModified && onDisk && onDisk !== knownModified) throw new SaveConflict('Someone else has saved changes');
   dirty = false;
+  logChanges();
   const text = await encryptDb();
   await writeText(dir, DATA_FILE, text);
   knownModified = await fileModified(dir, DATA_FILE);
@@ -175,11 +237,12 @@ window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); 
 
 /* ---------- Lock screen ---------- */
 function showLockPanel(which) {
-  for (const id of ['unsupported', 'lock-choose', 'lock-unlock', 'lock-setup']) $('#' + id).hidden = id !== which;
+  for (const id of ['unsupported', 'lock-choose', 'lock-unlock', 'lock-setup', 'lock-convert', 'lock-newpw']) $('#' + id).hidden = id !== which;
   $('#lock-msg').textContent = '';
   if (dir) { $('#unlock-folder').textContent = dir.name; $('#setup-folder').textContent = dir.name; }
-  const pw = $(`#${which} input[type=password]`);
-  if (pw) pw.focus();
+  if (which === 'lock-unlock') $('#lock-unlock').email.value ||= localStorage.getItem('wp-email') || '';
+  const first = $$(`#${which} input`).find(i => !i.value);
+  if (first) first.focus();
 }
 async function boot() {
   if (!('showDirectoryPicker' in window)) return showLockPanel('unsupported');
@@ -197,63 +260,131 @@ $('#btn-choose').onclick = chooseFolder;
 $('#btn-change-folder').onclick = chooseFolder;
 $('#btn-change-folder2').onclick = chooseFolder;
 
+const lockMsg = t => { $('#lock-msg').textContent = t; };
+const cleanInitials = v => String(v || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 4);
+
 $('#lock-unlock').onsubmit = async e => {
   e.preventDefault();
-  const form = e.target, msg = $('#lock-msg');
-  msg.textContent = 'Unlocking…';
+  const form = e.target;
+  lockMsg('Signing in…');
   try {
-    if (!await ensurePermission(dir)) { msg.textContent = 'Access to the folder was not allowed.'; return; }
+    if (!await ensurePermission(dir)) return lockMsg('Access to the folder was not allowed.');
     const text = await readText(dir, DATA_FILE);
     if (text === null) return showLockPanel('lock-setup');
-    const r = await decryptText(text, form.pw.value);
-    key = r.key; salt = r.salt; kdfIter = r.iter; db = migrate(r.data);
+    const r = await openFile(text, form.email.value, form.pw.value);
+    localStorage.setItem('wp-email', form.email.value.trim());
+    if (r.legacy) {
+      pendingLegacy = migrate(r.data);
+      showLockPanel('lock-convert');
+      $('#lock-convert').email.value = form.email.value.trim();
+      form.pw.value = '';
+      return;
+    }
+    key = r.key; kid = r.kid; fileUsers = r.users; db = migrate(r.data);
+    me = db.accounts.find(a => a.id === r.id) || { id: r.id, email: form.email.value.trim(), initials: '?' };
     knownModified = await fileModified(dir, DATA_FILE);
-    form.reset();
-    openApp();
-    if (db.meta.truncated) { delete db.meta.truncated; changed(); }
+    form.pw.value = '';
+    if (me.mustChange) return showLockPanel('lock-newpw');
+    startSession();
   } catch (err) {
-    msg.textContent = err.name === 'NotFoundError' ? 'The data folder can no longer be found. Choose it again.' : err.message;
+    lockMsg(err.name === 'NotFoundError' ? 'The data folder can no longer be found. Choose it again.' : err.message);
   }
 };
 
+/* Start a new accounts file, either empty or from converted old data. */
+async function createAccountsFile(form, data, note) {
+  if (form.pw.value !== form.pw2.value) return lockMsg('Passwords do not match.');
+  const initials = cleanInitials(form.initials.value);
+  if (!initials) return lockMsg('Enter your initials.');
+  lockMsg('Creating…');
+  key = await newDataKey(); kid = newKid();
+  const id = await userId(form.email.value);
+  fileUsers = [await makeEntry(id, form.pw.value, key)];
+  db = data;
+  me = { id, email: form.email.value.trim(), initials, added: new Date().toISOString(), addedBy: initials };
+  db.accounts = [me];
+  addLog(note);
+  localStorage.setItem('wp-email', me.email);
+  form.reset();
+  dirty = true;
+  await saveNow();
+  if (dirty) return;          // save failed: message already shown
+  startSession();
+}
+
 $('#lock-setup').onsubmit = async e => {
   e.preventDefault();
-  const form = e.target, msg = $('#lock-msg');
-  if (form.pw.value !== form.pw2.value) { msg.textContent = 'Passwords do not match.'; return; }
   try {
-    if (!await ensurePermission(dir)) { msg.textContent = 'Access to the folder was not allowed.'; return; }
+    if (!await ensurePermission(dir)) return lockMsg('Access to the folder was not allowed.');
     if (await readText(dir, DATA_FILE) !== null) return showLockPanel('lock-unlock'); // never overwrite existing data
-    msg.textContent = 'Creating…';
-    salt = crypto.getRandomValues(new Uint8Array(16));
-    kdfIter = KDF_ITERATIONS;
-    key = await deriveKey(form.pw.value, salt, kdfIter);
-    db = migrate({});
     knownModified = 0;
-    form.reset();
-    dirty = true;
-    await saveNow();
-    openApp();
-  } catch (err) { msg.textContent = err.message; }
+    await createAccountsFile(e.target, migrate({}), 'Created the data file');
+  } catch (err) { lockMsg(err.message); }
 };
 
-/* Decrypt a newer copy of the data file with the key already in memory (same password). */
+$('#lock-convert').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    if (!pendingLegacy) return showLockPanel('lock-unlock');
+    knownModified = await fileModified(dir, DATA_FILE);
+    const d = pendingLegacy; pendingLegacy = null;
+    await createAccountsFile(e.target, d, 'Switched to user accounts');
+  } catch (err) { lockMsg(err.message); }
+};
+
+$('#lock-newpw').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target;
+  if (form.pw.value !== form.pw2.value) return lockMsg('Passwords do not match.');
+  try {
+    lockMsg('Saving…');
+    await setPassword(me.id, form.pw.value);
+    me.mustChange = false;
+    addLog('Set own password');
+    form.reset();
+    baseline = snapshot();
+    dirty = true;
+    await saveNow();
+    startSession();
+  } catch (err) { lockMsg(err.message); }
+};
+
+function startSession() {
+  baseline = snapshot();
+  openApp();
+  if (db.meta.truncated) { delete db.meta.truncated; changed(); }
+}
+
+/* Replace (or add) a user's key entry with a new password. */
+async function setPassword(id, pw) {
+  const entry = await makeEntry(id, pw, key);
+  const i = fileUsers.findIndex(u => u.id === id);
+  if (i >= 0) fileUsers[i] = entry; else fileUsers.push(entry);
+}
+
+/* Decrypt a newer copy of the data file with the key already in memory. Null if we can't (key changed, or our account removed). */
 async function decryptWithCurrentKey(text) {
-  const f = JSON.parse(text);
-  if (f.salt !== b64(salt) || f.iter !== kdfIter) return null;     // password was changed elsewhere
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, key, unb64(f.ct));
-  return migrate(JSON.parse(td.decode(pt)));
+  const f = parseFile(text);
+  if (f.format !== 'wp-enc-v2' || f.kid !== kid || !f.users.some(u => u.id === me.id)) return null;
+  const d = migrate(await decryptWith(f, key));
+  return { d, users: f.users };
 }
 
 /* Someone else saved since we loaded. Keep a copy of ours, then let the user choose. */
 async function resolveConflict() {
   setStatus('Not saved: someone else changed the data', 'error');
-  const mine = await encryptDb();
-  download(`placements-my-unsaved-changes-${todayISO()}.enc.json`, mine, 'application/json');
+  download(`placements-my-unsaved-changes-${todayISO()}.enc.json`, await encryptDb(), 'application/json');
   const loadTheirs = confirm('Someone else saved changes to the data while you had it open.\n\n'
     + 'Your version has been downloaded as a backup file, so nothing is lost.\n\n'
     + 'OK: load their newer version (recommended), then redo your last change.\n'
     + 'Cancel: overwrite their changes with yours.');
   if (loadTheirs) return reloadFromDisk('Loaded the newer version.');
+  // Overwrite the records, but keep their user accounts and change log.
+  const theirs = await decryptWithCurrentKey(await readText(dir, DATA_FILE));
+  if (!theirs) return reloadFromDisk();
+  fileUsers = theirs.users;
+  db.accounts = theirs.d.accounts;
+  db.log = mergeLogs(theirs.d.log, db.log);
   knownModified = await fileModified(dir, DATA_FILE);
   dirty = true;
   saveNow();
@@ -263,9 +394,11 @@ async function resolveConflict() {
 async function reloadFromDisk(message) {
   try {
     const text = await readText(dir, DATA_FILE);
-    const d = text && await decryptWithCurrentKey(text);
-    if (!d) { alert('The password was changed by someone else. Unlock again with the new password.'); dirty = false; return lock(); }
-    db = d; dirty = false;
+    const r = text && await decryptWithCurrentKey(text);
+    if (!r) { alert('The data was locked with a new key (a user was removed or the file was replaced). Sign in again.'); dirty = false; return lock(); }
+    db = r.d; fileUsers = r.users; dirty = false;
+    me = db.accounts.find(a => a.id === me.id) || me;
+    baseline = snapshot();
     knownModified = await fileModified(dir, DATA_FILE);
     $$('dialog[open]').forEach(x => { x.returnValue = ''; x.close(); });
     setStatus('Up to date ' + new Date().toLocaleTimeString('en-GB'), 'ok');
@@ -285,9 +418,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 async function lock() {
   if (dirty) await saveNow();
-  key = null; db = null; salt = null; knownModified = 0;
+  key = null; db = null; kid = null; fileUsers = []; me = null; baseline = null; pendingLegacy = null; knownModified = 0;
   clearTimeout(idleTimer);
-  for (const id of ['kpis', 'class-bars', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list'])
+  for (const id of ['kpis', 'class-bars', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list', 'users-table', 'log-table'])
     $('#' + id).innerHTML = '';
   $$('dialog[open]').forEach(d => d.close());
   $('#toast').hidden = true;
@@ -317,6 +450,7 @@ function migrate(d) {
   d.version = 3;
   d.meta ??= { created: now, updated: now };
   d.classes ??= []; d.students ??= []; d.employers ??= [];
+  d.accounts ??= []; d.log ??= [];
   d.settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
   for (const e of d.employers) e.contacts ??= [];
   ensureClassColours(d);
@@ -450,6 +584,8 @@ function openApp() {
   $('#lock').hidden = true;
   $('#app').hidden = false;
   $('#s-folder').textContent = dir.name;
+  $('#who').textContent = me.initials;
+  $('#who').title = 'Signed in as ' + me.email;
   $('#f-status').innerHTML = '<option value="">All stages</option>' + STAGES.map(s => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join('');
   $('#form-student').status.innerHTML = STATUSES.map(s => `<option value="${esc(s)}">${esc(s === 'No placement' ? 'No placement yet' : s === 'Arranged' ? 'Arranged (On placement once started)' : s)}</option>`).join('');
   setStatus(lastSaved ? 'Saved to folder ' + lastSaved.toLocaleTimeString('en-GB') : 'Unlocked', 'ok');
@@ -479,7 +615,8 @@ function render() {
   if (view === 'overview') renderDashboard();
   if (view === 'students') renderStudents();
   if (view === 'employers') renderEmployers();
-  if (view === 'settings') renderSettings();
+  if (view === 'settings') { renderSettings(); renderUsers(); }
+  if (view === 'log') renderLog();
   paint();
 }
 // Colours and widths are set through the CSSOM because the CSP forbids inline style attributes.
@@ -1144,14 +1281,25 @@ $('#restore-file').onchange = async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  const pw = prompt('Password for this backup (the password in use when it was made):');
-  if (!pw) return;
   try {
-    const r = await decryptText(await file.text(), pw);
-    const d = migrate(r.data);
-    if (!confirm(`Replace current data with this backup?\n\nBackup has ${d.students.length} students, ${d.employers.length} employers, last changed ${new Date(d.meta.updated).toLocaleString('en-GB')}.\n\nThe current data is already in the backups folder, so this can be undone.`)) return;
+    const f = parseFile(await file.text());
+    let data;
+    if (f.format === 'wp-enc-v2' && f.kid === kid) data = await decryptWith(f, key);
+    else {
+      const pw = prompt(f.format === 'wp-enc-v1'
+        ? 'This backup is from before user accounts. Enter the password that was in use then:'
+        : 'This backup uses an older key. Enter the password your account had when it was made:');
+      if (!pw) return;
+      const r = await openFile(JSON.stringify(f), me.email, pw);
+      data = r.data;
+    }
+    const d = migrate(data);
+    if (!confirm(`Replace the current student, employer and class records with this backup?\n\nBackup has ${d.students.length} students, ${d.employers.length} employers, last changed ${new Date(d.meta.updated).toLocaleString('en-GB')}.\n\nUser accounts and the change log are kept. The current data is already in the backups folder, so this can be undone.`)) return;
     delete d.meta.truncated;
-    db = d;           // keeps the current password and key
+    d.accounts = db.accounts; d.log = db.log;
+    db = d;
+    baseline = snapshot();       // log one line, not every difference
+    addLog('Restored records from backup', file.name);
     changed();
     alert('Restored.');
   } catch (err) { alert(err.message); }
@@ -1182,16 +1330,16 @@ $('#form-password').onsubmit = async e => {
   const f = e.target;
   if (f.pw.value !== f.pw2.value) { alert('New passwords do not match.'); return; }
   try {
-    await decryptText(await readText(dir, DATA_FILE), f.old.value);   // proves the current password
+    const entry = fileUsers.find(u => u.id === me.id);
+    await openEntry(entry, f.old.value);       // proves the current password
     await saveChain;
-    salt = crypto.getRandomValues(new Uint8Array(16));
-    kdfIter = KDF_ITERATIONS;
-    key = await deriveKey(f.pw.value, salt, kdfIter);
+    await setPassword(me.id, f.pw.value);
     f.reset();
+    addLog('Changed own password');
     changed();
     await saveNow();
     alert('Password changed.');
-  } catch (err) { alert(err.message === 'Wrong password.' ? 'Current password is wrong.' : err.message); }
+  } catch (err) { alert(err.message === 'Email or password is wrong.' ? 'Current password is wrong.' : err.message); }
 };
 
 $('#btn-wipe-students').onclick = () => {

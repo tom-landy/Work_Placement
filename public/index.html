@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 <script src="agreement.js" defer></script>
+<script src="accounts.js" defer></script>
 </head>
 <body>
 
@@ -17,7 +18,7 @@
 <section id="lock" class="lock">
   <div class="card lock-card">
     <h1>Work Placements</h1>
-    <p class="muted">Data is encrypted and stored only in a folder on this computer. Nothing is sent to any server.</p>
+    <p class="muted">Data is encrypted and kept only in your data folder. Nothing is sent to any server.</p>
 
     <div id="unsupported" hidden>
       <p class="warn">This browser can't save to a folder. Open this page in <strong>Microsoft Edge</strong> or <strong>Google Chrome</strong>.</p>
@@ -30,18 +31,37 @@
 
     <form id="lock-unlock" hidden autocomplete="off">
       <p>Data folder: <strong id="unlock-folder"></strong></p>
-      <label>Password <input type="password" name="pw" required autofocus autocomplete="current-password"></label>
-      <button class="primary">Unlock</button>
+      <label>Email <input type="email" name="email" required autocomplete="username"></label>
+      <label>Password <input type="password" name="pw" required autocomplete="current-password"></label>
+      <button class="primary">Sign in</button>
       <button type="button" class="link" id="btn-change-folder">Use a different folder</button>
     </form>
 
     <form id="lock-setup" hidden autocomplete="off">
-      <p>No data found in <strong id="setup-folder"></strong>. Set a password to create a new encrypted data file.</p>
-      <p class="warn">There is no password reset. If you forget it, the data cannot be recovered by anyone.</p>
-      <label>New password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
+      <p>No data found in <strong id="setup-folder"></strong>. Create the first account to start a new encrypted data file. You can add colleagues afterwards in Settings.</p>
+      <p class="warn">If every user forgets their password, the data cannot be recovered by anyone. Add at least one colleague.</p>
+      <label>Your college email <input type="email" name="email" required autocomplete="username"></label>
+      <label>Your initials (shown in the change log) <input name="initials" required maxlength="4"></label>
+      <label>Password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
       <label>Confirm password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
       <button class="primary">Create</button>
       <button type="button" class="link" id="btn-change-folder2">Use a different folder</button>
+    </form>
+
+    <form id="lock-convert" hidden autocomplete="off">
+      <p><strong>Switch to user accounts.</strong> This data file uses one shared password. Create your own account; the old password will stop working on this file. Add colleagues afterwards in Settings.</p>
+      <label>Your college email <input type="email" name="email" required autocomplete="username"></label>
+      <label>Your initials (shown in the change log) <input name="initials" required maxlength="4"></label>
+      <label>Your password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
+      <label>Confirm password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
+      <button class="primary">Create my account</button>
+    </form>
+
+    <form id="lock-newpw" hidden autocomplete="off">
+      <p>You signed in with a temporary password. Choose your own to continue.</p>
+      <label>New password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
+      <label>Confirm password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
+      <button class="primary">Save and continue</button>
     </form>
 
     <p id="lock-msg" class="error" role="alert"></p>
@@ -57,8 +77,10 @@
       <button data-view="students">Students</button>
       <button data-view="employers">Employers</button>
       <button data-view="settings">Settings &amp; backup</button>
+      <button data-view="log">Change log</button>
     </nav>
     <span id="save-status" class="status"></span>
+    <span id="who" class="who"></span>
     <button id="btn-lock">Lock</button>
   </header>
 
@@ -151,6 +173,19 @@
         <div id="classes-table"></div>
       </div>
 
+      <h2>Users</h2>
+      <div class="card">
+        <p class="muted">Everyone listed can see and change everything. Changes are logged with their initials.</p>
+        <div id="users-table"></div>
+        <form id="form-user" class="row wrap" autocomplete="off">
+          <label>College email <input type="email" name="email" required autocomplete="off"></label>
+          <label>Initials <input name="initials" required maxlength="4" size="5"></label>
+          <label>Temporary password <input name="pw" minlength="12" required autocomplete="off"></label>
+          <button type="button" id="btn-gen-pw">Suggest</button>
+          <button class="primary">Add user</button>
+        </form>
+      </div>
+
       <h2>Saving &amp; backup</h2>
       <div class="card">
         <p>Data folder: <strong id="s-folder"></strong></p>
@@ -169,7 +204,7 @@
         <button id="btn-export-csv">Export students as CSV</button>
       </div>
 
-      <h2>Password</h2>
+      <h2>Your password</h2>
       <div class="card">
         <form id="form-password" class="stack narrow" autocomplete="off">
           <label>Current password <input type="password" name="old" required autocomplete="current-password"></label>
@@ -177,7 +212,7 @@
           <label>Confirm new password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
           <button class="primary">Change password</button>
         </form>
-        <p class="muted">Old backups keep the old password. Keep a note of it until those age out, or delete them.</p>
+        <p class="muted">Backups made before the change still open with your old password.</p>
       </div>
 
       <h2>Retention</h2>
@@ -185,6 +220,16 @@
         <p>Delete student records you no longer need, in line with the college's retention schedule. Backups in the folder still hold old data until they are pruned or deleted by hand.</p>
         <button id="btn-wipe-students" class="danger">Delete ALL student records…</button>
       </div>
+    </section>
+
+    <section id="view-log" class="view" hidden>
+      <div class="toolbar">
+        <h2 class="grow">Change log</h2>
+        <input id="log-q" type="search" placeholder="Filter">
+        <select id="log-who"></select>
+        <button id="btn-log-csv">Export CSV</button>
+      </div>
+      <div class="card"><div id="log-table" class="table-wrap"></div></div>
     </section>
   </main>
 </div>

@@ -33,11 +33,21 @@ Set in Settings: default hours required (315), contact interval (3 months), othe
 ## How the data is protected
 
 - **Nothing is stored on Render or any server.** Render only serves the page's code. The page's security policy (`connect-src 'none'`) stops it from sending data anywhere, even by mistake.
-- **Data lives in one encrypted file** (`placements.enc.json`) in a folder you choose on your PC. It is encrypted with AES-256-GCM. The key comes from your password (PBKDF2-SHA256, 600,000 iterations). Without the password the file is unreadable, so a copied or lost file exposes nothing.
-- **No password reset.** If you forget the password, the data is gone. Keep it in a password manager.
+- **Data lives in one encrypted file** (`placements.enc.json`) in a folder you choose, such as a secure shared drive. It is encrypted with AES-256-GCM using a random data key. Without a user's email and password the file is unreadable, so a copied or lost file exposes nothing.
+- **User accounts.** Each user signs in with their email and their own password. The data key is locked separately for each user: an RSA key pair per user, with the private key protected by their password (PBKDF2-SHA256, 600,000 iterations). Every user can see and change everything.
+- **Change log.** Every save records who (initials), when and what changed, for example "Changed student Alex A: stage No placement yet → Arranged, start date blank → 2026-09-09". Notes and addresses are logged as "changed" without their text. The log is inside the encrypted file and has its own tab, with a filter and CSV export.
+- **Password resets.** Any user can reset another user's password to a temporary one, which must be changed at next sign-in. If every user forgets their password, the data is gone, so keep at least two users.
 - **Auto-lock** after 10 minutes idle, plus a Lock button. Locking clears the data from memory.
 - **Minimal student record.** Only student number, first name, surname initial, college email and class are kept. Surnames are cut to one letter on import, on manual entry and in any older data when it is next opened. Every other column, including personal email, is dropped before anything is saved.
 - The browser keeps only a pointer to the folder. No student data goes into browser storage or cache.
+
+## Users and sharing
+
+- **First user:** on an empty folder you create the first account (email, initials, password). A data file from before user accounts asks for its old password once, then you create your account and the old password stops working on the live file.
+- **Adding a user:** Settings → Users. Enter their college email, initials and a temporary password (**Suggest** makes one). Give them the temporary password in person or by phone. They also need access to the shared folder.
+- **Removing a user:** Settings → Users → Remove. The data is re-encrypted with a new data key, so their password stops working on the live file and any open session of theirs is signed out. Backup files made before the removal still open with their old password, and they keep any copies they made, so also remove their folder access.
+- **Two people at once:** before each save the app checks whether someone else saved since you opened the data. If they did, your version is downloaded as a backup file and you choose to load theirs (recommended) or overwrite with yours. When you come back to the tab with nothing unsaved, it loads other people's changes automatically.
+- **What the log can't prove:** the app writes the log. Anyone with folder access and a valid password could in principle edit the file with their own tools, so treat the log as a working record, not tamper-proof evidence. Your shared drive's own access logs are the backstop.
 
 ## Saving and backups
 
@@ -47,17 +57,17 @@ Every change is saved within half a second to:
 2. `backups\placements-<date-time>.enc.json`: one copy per save, newest 200 kept
 3. `daily\placements-<date>.enc.json`: one per day, newest 400 kept
 
-Put the folder inside your **college OneDrive** (for example `OneDrive - <College>\Work Placements`). Then every save is also uploaded off the PC and versioned by OneDrive, under the college's own data agreements. Settings also has **Download encrypted backup** and **Restore from backup file**.
+Put the folder on the college's **secure shared drive** (or college OneDrive). On a network drive, Edge needs the drive reachable, so from home connect to the VPN before signing in. If the drive drops mid-session, saves fail with a red **NOT SAVED** message and your changes stay on screen until it is back. Settings also has **Download encrypted backup** and **Restore from backup file**.
 
 If a save fails (OneDrive stopped, drive unplugged), a red **NOT SAVED** message appears and the page warns you before closing.
 
 ## Using it on a Windows work PC
 
 1. Open the Render URL in **Microsoft Edge** (or Chrome). Firefox can't save to folders, so it won't work.
-2. Click **Choose data folder** and pick or create a folder in your college OneDrive.
-3. Set a password (12+ characters).
+2. Click **Choose data folder** and pick or create the folder on the shared drive (use the drive letter it's mapped to, e.g. `S:\Work Placements`).
+3. Create your account: college email, initials, password (12+ characters). Then add colleagues in Settings → Users.
 4. Settings → add your classes, then Students → **Import students** and paste your list straight from the spreadsheet, heading row included.
-5. Pin the tab or add it to favourites. Next time: open it, type the password, and Edge may ask you to allow folder access again.
+5. Pin the tab or add it to favourites. Next time: open it, sign in, and Edge may ask you to allow folder access again. From home, connect to the VPN first.
 
 You can also run it without Render: copy the `public` folder to the PC and open `index.html` in Edge. Hosting on Render just means updates arrive without copying files.
 
@@ -70,6 +80,7 @@ You can also run it without Render: copy the `public` folder to the PC and open 
 
 Check with your college's Data Protection Officer. Things they will likely ask:
 - Lawful basis (normally public task / safeguarding duties around placements)
-- That storage is on college systems (college OneDrive, not personal cloud)
+- That storage is on college systems (the secure shared drive, not personal cloud)
 - Retention: use Settings → Retention to delete records at the end of the year, and delete old files in `backups\` and `daily\`
-- Who else has access: nobody but you unless you share the password
+- Who has access: the users listed in Settings → Users, who also need access to the shared folder. Review the list each term.
+- The change log holds student names (first name and surname initial). Deleting a student doesn't remove past log lines about them; the log keeps the newest 20,000 entries.

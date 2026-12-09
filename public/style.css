@@ -127,6 +127,12 @@ dialog .row h2.grow { margin: 0; }
 .dash-grid > .card { margin-top: 0; }
 .dash-grid h3, .card > h3 { margin-top: 0; }
 .dash-grid table { border: 0; }
+.who { font-weight: 700; font-size: .8rem; background: rgba(255,255,255,.16); color: #fff; border-radius: 999px; padding: .2rem .6rem; letter-spacing: .04em; }
+.who:empty { display: none; }
+#form-user { margin-top: .8rem; align-items: flex-end; gap: .6rem; }
+.row.wrap { flex-wrap: wrap; }
+td.nowrap, .nowrap { white-space: nowrap; }
+
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
 
 .prog-cell { min-width: 150px; }
