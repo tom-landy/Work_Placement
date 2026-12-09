@@ -12,6 +12,12 @@ For each student it records the employer, which days they attend, hours per day 
 - **Placements table:** expected hours to date with a progress bar, projected date the target is reached, employer contact details and when they were last contacted.
 - **Progress by class** bars and a **stage board** (No placement yet, Arranged, On placement, Completed). "On placement" is automatic once the start date passes.
 
+## Moving students and recording sickness
+
+- **Drag a card** on the stage board to another column to change the stage. A message offers Undo. Cards in Arranged or On placement show **Complete details** until employer, start date, days and hours are filled in.
+- Dropping on **On placement** sets the start date to today if there isn't one (or asks before moving a future start date). Dragging back to **Arranged** asks before clearing the start date.
+- **Sickness:** open a student and press **Mark sick today**, or add any date under Absences (Sick or Other absence, with hours). Up to 35 sick hours still count towards the target (DfE guidance, changeable in Settings). Sick hours over that, and other absences, are taken off expected hours and push the finish date back. Record the date and hours only, not the illness.
+
 ## How hours are worked out
 
 Expected hours = hours from earlier placements + (each attendance day from the start date to today × hours per day). England and Wales bank holidays are skipped automatically (worked out from the standard rules, checked against GOV.UK for 2021 to 2029). Every other attendance day counts, including college holidays. One-off extra bank holidays can be added in Settings > Other days off. Hours only count once the stage is Arranged. This is an estimate from the pattern, not a timesheet. Put confirmed hours in the student record when you get timesheets and the dashboard flags any that are more than two days behind.

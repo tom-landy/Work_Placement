@@ -6,7 +6,7 @@ const KDF_ITERATIONS = 600000;          // PBKDF2-SHA256
 const IDLE_LOCK_MS = 10 * 60 * 1000;    // auto-lock after 10 minutes idle
 const KEEP_CHANGE_BACKUPS = 200;        // backups\ : one per save
 const KEEP_DAILY_BACKUPS = 400;         // daily\   : one per day
-const DEFAULT_SETTINGS = { targetHours: 315, contactMonths: 3, holidays: [] };
+const DEFAULT_SETTINGS = { targetHours: 315, contactMonths: 3, sickAllowance: 35, holidays: [] };
 
 // Stored stages. "On placement" is worked out (Arranged + start date reached), not stored.
 const STATUSES = ['No placement', 'Arranged', 'Completed', 'Withdrawn'];
@@ -231,6 +231,7 @@ async function lock() {
   for (const id of ['kpis', 'class-bars', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list'])
     $('#' + id).innerHTML = '';
   $$('dialog[open]').forEach(d => d.close());
+  $('#toast').hidden = true;
   $('#app').hidden = true;
   $('#lock').hidden = false;
   showLockPanel(dir ? 'lock-unlock' : 'lock-choose');
@@ -259,6 +260,7 @@ function migrate(d) {
   for (const e of d.employers) e.contacts ??= [];
   for (const st of d.students) {
     st.days ??= [];
+    st.absences ??= [];
     st.status = LEGACY_STATUS[st.status] ?? (STATUSES.includes(st.status) ? st.status : 'No placement');
     const ini = initialOf(st.lastName);
     if (st.lastName !== ini) { st.lastName = ini; d.meta.truncated = true; }
@@ -312,15 +314,34 @@ function hoursFor(s, today = todayISO()) {
   const hpd = +s.hoursPerDay || 0;
   const days = new Set((s.days || []).map(Number));
   const counting = ['Arranged', 'Completed'].includes(s.status);
-  const out = { target, prior, expected: prior, finish: null, perWeek: days.size * hpd, complete: prior >= target, endShort: null, ready: false };
+  const out = { target, prior, expected: prior, finish: null, perWeek: days.size * hpd, complete: prior >= target, endShort: null, ready: false,
+    sick: 0, sickCounted: 0, otherAbsent: 0, lost: 0 };
   if (!counting || !s.startDate || !days.size || !hpd) return out;
   out.ready = true;
+  // Absences: sick hours count towards the target up to the allowance; anything over it, and other absences, are lost.
+  const absent = new Map();
+  for (const a of s.absences || []) {
+    const cur = absent.get(a.date) || { sick: 0, other: 0 };
+    cur[a.type === 'Sick' ? 'sick' : 'other'] += +a.hours || 0;
+    absent.set(a.date, cur);
+  }
+  const allowance = +db.settings.sickAllowance || 0;
+  let sickUsed = 0;
   let total = prior, iso = s.startDate;
   const stop = s.endDate || addDays(s.startDate, 365 * 3);
   if (total >= target) out.finish = s.startDate;
   while (iso <= stop) {
     if (days.has(dateOf(iso).getDay()) && !inHoliday(iso)) {
-      total += hpd;
+      let worked = hpd;
+      const a = absent.get(iso);
+      if (a) {
+        const sick = Math.min(a.sick, hpd), other = Math.min(a.other, hpd - sick);
+        const counted = Math.min(sick, Math.max(0, allowance - sickUsed));
+        sickUsed += sick;
+        worked = hpd - sick - other + counted;
+        if (iso <= today) { out.sick += sick; out.sickCounted += counted; out.otherAbsent += other; out.lost += sick - counted + other; }
+      }
+      total += worked;
       if (!out.finish && total >= target) out.finish = iso;
     }
     if (iso === today) out.expected = total;
@@ -462,7 +483,7 @@ function renderDashboard() {
         <td>${esc(e?.name ?? '—')}${e ? `<br><small class="muted">${esc([e.contact, e.phone].filter(Boolean).join(' · '))}</small>` : ''}</td>
         <td>${esc(daysText(s)) || '—'}${+s.hoursPerDay ? `<br><small class="muted">${fmtHours(+s.hoursPerDay)} h a day</small>` : ''}</td>
         <td>${started ? `<span class="muted">Starts ${esc(fmtDate(s.startDate))}</span>` : esc(fmtDate(s.startDate, true)) || '—'}</td>
-        <td class="prog-cell"><b>${fmtHours(h.expected)}</b> <span class="muted">/ ${h.target}</span>${+s.confirmedHours ? ` <small class="muted">(${fmtHours(+s.confirmedHours)} confirmed)</small>` : ''}
+        <td class="prog-cell"><b>${fmtHours(h.expected)}</b> <span class="muted">/ ${h.target}</span>${+s.confirmedHours ? ` <small class="muted">(${fmtHours(+s.confirmedHours)} confirmed)</small>` : ''}${h.sick ? ` <small class="${h.lost ? 'warn' : 'muted'}">· ${fmtHours(h.sick)} h sick</small>` : ''}
           <div class="prog ${lateRow ? 'late' : ''}"><div data-pct="${p}"></div></div><small class="${lateRow ? 'error' : 'muted'}">${finish}</small></td>
         <td class="${ci?.overdue ? 'error' : ''}">${lc ? esc(fmtDate(lc)) : (e ? 'Never' : '—')}${ci?.overdue ? '<br><small>Due</small>' : ''}</td>
       </tr>`;
@@ -487,6 +508,7 @@ function renderDashboard() {
       if (h.ready && h.endShort > 0) add(`ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} h short of ${h.target}`);
       else if (h.ready && deadline && h.finish && h.finish > deadline) add(`reaches ${h.target} h on ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`);
       if (h.complete) add(`should have reached ${h.target} h. Check timesheets and mark Completed`);
+      if (h.sick > (+db.settings.sickAllowance || 0)) add(`${fmtHours(h.sick)} h sick, over the ${db.settings.sickAllowance} h allowance. ${fmtHours(h.sick - db.settings.sickAllowance)} h to make up`);
       if (+s.confirmedHours && h.ready && s.confirmedOn) {
         const exp = hoursFor(s, s.confirmedOn).expected;
         if (+s.confirmedHours < exp - 14) add(`${fmtHours(+s.confirmedHours)} h confirmed vs ${fmtHours(exp)} h expected by ${fmtDate(s.confirmedOn)}`);
@@ -531,20 +553,77 @@ function renderDashboard() {
   });
   $('#legend').innerHTML = STAGES.map(s => `<span><i data-c="${s.colour}"></i>${esc(s.label)}</span>`).join('');
 
-  // Stage board
+  // Stage board: drag cards between columns to change stage
   const showClass = !c && db.classes.length > 1;
-  const shown = STAGES.filter(st => st.key !== 'Withdrawn' || count['Withdrawn']);
-  $('#board').innerHTML = shown.map(st => {
+  $('#board').innerHTML = STAGES.map(st => {
     const ss = all.filter(s => stageOf(s, today) === st.key).sort(sortByName);
-    return `<div class="col${st.key === 'No placement' ? ' wide' : ''}" data-c="${st.colour}"><h4><span>${esc(st.label)}</span><span>${ss.length}</span></h4><div class="cards">${
+    return `<div class="col${st.key === 'No placement' ? ' wide' : ''}" data-c="${st.colour}" data-drop="${esc(st.key)}"><h4><span>${esc(st.label)}</span><span>${ss.length}</span></h4><div class="cards">${
       ss.map(s => {
         const h = H.get(s.id), e = employer(s.employerId);
         const sub = [showClass && className(s.classId), e?.name, st.key === 'On placement' && h.ready && `${fmtHours(h.expected)}/${h.target} h`,
           st.key === 'Arranged' && s.startDate && `starts ${fmtDate(s.startDate)}`].filter(Boolean).join(' · ');
-        return `<button class="chip" data-id="${esc(s.id)}">${esc(nameOf(s))}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
-      }).join('')}</div></div>`;
+        const todo = s.status === 'Arranged' ? missingDetails(s) : [];
+        return `<div class="chip${todo.length ? ' todo' : ''}" draggable="true" tabindex="0" role="button" data-id="${esc(s.id)}">${esc(nameOf(s))}${sub ? `<small>${esc(sub)}</small>` : ''}${
+          todo.length ? `<button class="complete" data-complete="${esc(s.id)}" title="Missing: ${esc(todo.join(', '))}">Complete details</button>` : ''}</div>`;
+      }).join('') || '<p class="drop-hint">Drop here</p>'}</div></div>`;
   }).join('');
-  $$('#board .chip').forEach(b => b.onclick = () => editStudent(b.dataset.id));
+  $$('#board .chip').forEach(card => {
+    card.onclick = () => editStudent(card.dataset.id);
+    card.onkeydown = ev => { if (ev.key === 'Enter' && ev.target === card) editStudent(card.dataset.id); };
+    card.ondragstart = ev => { ev.dataTransfer.setData('text/plain', card.dataset.id); ev.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging'); $('#board').classList.add('drag-on'); };
+    card.ondragend = () => { card.classList.toggle('dragging', false); $('#board').classList.toggle('drag-on', false); $$('#board .col').forEach(x => x.classList.toggle('over', false)); };
+  });
+  $$('#board [data-complete]').forEach(btn => btn.onclick = ev => { ev.stopPropagation(); editStudent(btn.dataset.complete, 'placement'); });
+  $$('#board .col').forEach(col => {
+    col.ondragover = ev => { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; col.classList.add('over'); };
+    col.ondragleave = ev => { if (!col.contains(ev.relatedTarget)) col.classList.toggle('over', false); };
+    col.ondrop = ev => { ev.preventDefault(); col.classList.toggle('over', false); moveStudent(ev.dataTransfer.getData('text/plain'), col.dataset.drop); };
+  });
+}
+
+function missingDetails(s) {
+  return [!s.employerId && 'employer', !s.startDate && 'start date', !s.days?.length && 'days', !+s.hoursPerDay && 'hours per day'].filter(Boolean);
+}
+
+/* Change a student's stage from the board. */
+function moveStudent(id, target) {
+  const s = db.students.find(x => x.id === id);
+  if (!s) return;
+  const today = todayISO();
+  if (stageOf(s, today) === target) return;
+  const before = { status: s.status, startDate: s.startDate };
+  const name = nameOf(s);
+  if (target === 'Withdrawn' && !confirm(`Mark ${name} as withdrawn?`)) return;
+  if (target === 'On placement') {
+    if (s.startDate && s.startDate > today && !confirm(`${name} is due to start ${fmtDate(s.startDate, true)}. Change the start date to today?`)) return;
+    if (!s.startDate || s.startDate > today) s.startDate = today;
+    s.status = 'Arranged';
+  } else if (target === 'Arranged') {
+    if (s.startDate && s.startDate <= today) {
+      if (!confirm(`${name} has a start date of ${fmtDate(s.startDate, true)}, which is why they show as On placement. Clear it so they show as not started?`)) return;
+      s.startDate = '';
+    }
+    s.status = 'Arranged';
+  } else {
+    s.status = target;
+  }
+  s.updated = new Date().toISOString();
+  changed();
+  const needs = s.status === 'Arranged' && missingDetails(s).length > 0;
+  toast(`${name} moved to ${STAGE_LABEL[target]}.`, [
+    needs && ['Complete details', () => editStudent(id, 'placement')],
+    ['Undo', () => { Object.assign(s, before); changed(); }],
+  ].filter(Boolean));
+}
+
+let toastTimer = null;
+function toast(text, actions = []) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(text)}</span>` + actions.map((x, i) => `<button data-i="${i}">${esc(x[0])}</button>`).join('');
+  actions.forEach((x, i) => t.querySelector(`[data-i="${i}"]`).onclick = () => { t.hidden = true; x[1](); });
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 10000);
 }
 
 /* ICS calendar reminders for Outlook: employer names only, no student data. */
@@ -618,7 +697,7 @@ function readForm(form, obj) {
 }
 const DAY_KEYS = [0, 1, 2, 3, 4, 5, 6];
 
-function editStudent(id) {
+function editStudent(id, focus) {
   if (!db.classes.length) { alert('Add a class in Settings first.'); return showView('settings'); }
   const dlg = $('#dlg-student'), form = $('#form-student');
   const existing = db.students.find(s => s.id === id);
@@ -630,10 +709,29 @@ function editStudent(id) {
   for (const d of DAY_KEYS) form['d' + d].checked = (base.days || []).map(Number).includes(d);
   $('[data-title]', form).textContent = existing ? 'Edit student' : 'Add student';
 
+  // Absences: edited as a copy, kept on Save
+  const absences = (base.absences ?? []).map(x => ({ ...x }));
+  $('#abs-date').value = todayISO();
+  $('#abs-type').value = 'Sick';
+  $('#abs-hours').value = base.hoursPerDay || '';
+  const addAbsence = (date, type, hours) => {
+    if (!date || !(+hours > 0)) return alert('Enter a date and the hours missed.');
+    absences.push({ id: uid(), date, type, hours: +hours });
+    preview();
+  };
+  $('#abs-add').onclick = () => addAbsence($('#abs-date').value, $('#abs-type').value, $('#abs-hours').value);
+  $('#abs-sick-today').onclick = () => addAbsence(todayISO(), 'Sick', form.hoursPerDay.value || $('#abs-hours').value);
+  $('#abs-sick-top').hidden = !existing || stageOf(base) !== 'On placement';
+  $('#abs-sick-top').onclick = () => {
+    addAbsence(todayISO(), 'Sick', form.hoursPerDay.value || $('#abs-hours').value);
+    $('#absence-h').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+
   // Live preview of hours and employer contact while editing
   const draft = () => {
     const s = readForm(form, { ...base });
     s.days = DAY_KEYS.filter(d => form['d' + d].checked);
+    s.absences = absences;
     return s;
   };
   const preview = () => {
@@ -647,6 +745,19 @@ function editStudent(id) {
       : `<strong>${fmtHours(h.expected)} of ${h.target} hours</strong> expected to date (${fmtHours(h.perWeek)} h a week). ` +
         (h.finish ? `Reaches ${h.target} on <strong>${esc(fmtDate(h.finish, true))}</strong>${deadline && h.finish > deadline ? ` <span class="error">after the ${esc(fmtDate(deadline, true))} deadline</span>` : ''}.`
                   : `<span class="error">Won't reach ${h.target} before the end date (${fmtHours(h.endShort)} h short).</span>`);
+    // Absence list and summary
+    absences.sort((x, y) => y.date.localeCompare(x.date));
+    const allowance = +db.settings.sickAllowance || 0;
+    const sickAll = h.ready ? h.sick : absences.filter(x => x.type === 'Sick').reduce((t, x) => t + x.hours, 0);   // only days that count
+    $('#abs-summary').innerHTML = absences.length
+      ? `Sick: <strong>${fmtHours(sickAll)} h</strong> of ${allowance} h allowance${sickAll > allowance ? ` <span class="error">(${fmtHours(sickAll - allowance)} h over, to be made up)</span>` : ` (${fmtHours(allowance - sickAll)} h left)`}.` +
+        (h.ready && h.lost ? ` ${fmtHours(h.lost)} h taken off expected hours so far.` : '')
+      : 'No absences recorded.';
+    $('#abs-list').innerHTML = absences.map(x => `<li><strong>${esc(fmtDate(x.date, true))}</strong> ${esc(x.type)}, ${fmtHours(x.hours)} h
+      ${s.days.length && !s.days.includes(dateOf(x.date).getDay()) ? '<span class="warn">(not an attendance day, ignored)</span>' : ''}
+      ${isBankHoliday(x.date) ? '<span class="warn">(bank holiday, ignored)</span>' : ''}
+      <button type="button" class="link" data-abs-rm="${esc(x.id)}">remove</button></li>`).join('');
+    $$('#abs-list [data-abs-rm]').forEach(btn => btn.onclick = () => { absences.splice(absences.findIndex(x => x.id === btn.dataset.absRm), 1); preview(); });
   };
   form.oninput = preview;
   form.onchange = preview;
@@ -664,6 +775,7 @@ function editStudent(id) {
     const s = readForm(form, existing ?? { id: uid(), created: new Date().toISOString() });
     s.days = DAY_KEYS.filter(d => s['d' + d]);
     for (const d of DAY_KEYS) delete s['d' + d];
+    s.absences = absences;
     s.lastName = initialOf(s.lastName);
     s.updated = new Date().toISOString();
     if (!existing) db.students.push(s);
@@ -671,6 +783,14 @@ function editStudent(id) {
   };
   dlg.returnValue = '';
   dlg.showModal();
+  if (focus === 'placement') {
+    const first = missingDetails(base)[0];
+    const el = { employer: form.employerId, 'start date': form.startDate, days: form.d1, 'hours per day': form.hoursPerDay }[first] || form.employerId;
+    $('#placement-h').scrollIntoView({ block: 'start' });
+    el.focus();
+  } else if (focus === 'absence') {
+    $('#absence-h').scrollIntoView({ block: 'start' });
+  }
 }
 $('#btn-add-student').onclick = () => editStudent(null);
 
@@ -863,6 +983,7 @@ function renderSettings() {
   if (document.activeElement?.form !== rules) {
     rules.targetHours.value = db.settings.targetHours;
     rules.contactMonths.value = db.settings.contactMonths;
+    rules.sickAllowance.value = db.settings.sickAllowance;
   }
 
   const hol = [...db.settings.holidays].sort((a, b) => a.start.localeCompare(b.start));
@@ -904,6 +1025,7 @@ $('#form-rules').onsubmit = e => {
   e.preventDefault();
   db.settings.targetHours = +e.target.targetHours.value || 315;
   db.settings.contactMonths = +e.target.contactMonths.value || 3;
+  db.settings.sickAllowance = e.target.sickAllowance.value === '' ? 35 : +e.target.sickAllowance.value;
   e.target.querySelector('button').blur();
   changed();
 };
@@ -961,12 +1083,12 @@ $('#btn-export-csv').onclick = () => {
   const today = todayISO();
   const head = ['Student number', 'First name', 'Surname initial', 'College email', 'Class', 'Stage', 'Employer', 'Employer contact', 'Employer phone', 'Employer email',
     'Employer last contacted', 'Start', 'End', 'Days', 'Hours per day', 'Hours from earlier placements', 'Expected hours to date', 'Hours required', 'Projected to reach',
-    'Confirmed hours', 'Confirmed on', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Agreement signed', 'Notes'];
+    'Sick hours', 'Other absence hours', 'Confirmed hours', 'Confirmed on', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Agreement signed', 'Notes'];
   const rows = [...db.students].sort(sortByName).map(s => {
     const e = employer(s.employerId), h = hoursFor(s, today);
     return [s.studentNumber, s.firstName, s.lastName, s.collegeEmail, className(s.classId), stageOf(s, today), e?.name, e?.contact, e?.phone, e?.email,
       lastContact(e), s.startDate, s.endDate, daysText(s), s.hoursPerDay, s.priorHours, h.ready || h.prior ? fmtHours(h.expected) : '', h.target, h.finish,
-      s.confirmedHours, s.confirmedOn, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.riskAssessment ? 'Yes' : 'No', s.parentConsent ? 'Yes' : 'No', s.notes];
+      h.sick || '', h.otherAbsent || '', s.confirmedHours, s.confirmedOn, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.riskAssessment ? 'Yes' : 'No', s.parentConsent ? 'Yes' : 'No', s.notes];
   });
   download(`placements-${today}.csv`, '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
 };

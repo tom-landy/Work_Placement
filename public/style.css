@@ -119,7 +119,7 @@ dialog h3 { margin: .4em 0 0; }
 .col.wide { grid-column: span 2; }
 @media (max-width: 640px) { .col.wide { grid-column: auto; } }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .35em; }
-.chip { display: block; text-align: left; padding: .4em .55em; background: #fff; font-size: .88rem; }
+.chip { display: block; text-align: left; padding: .4em .55em; background: #fff; font-size: .88rem; border: 1px solid var(--line); border-radius: 6px; cursor: grab; user-select: none; }
 .chip small { display: block; color: var(--muted); font-size: .75rem; margin-top: .1em; }
 
 /* Progress by class */
@@ -139,3 +139,20 @@ dialog h3 { margin: .4em 0 0; }
 .alerts button.link { display: inline; text-align: left; }
 .alerts .small-btn { display: block; margin-top: .3em; }
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
+
+.chip:hover { border-color: #b9c0cc; }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chip.dragging { opacity: .4; }
+.chip.todo { border-left: 3px solid var(--warn); }
+.chip .complete { display: block; margin-top: .35em; padding: .15em .5em; font-size: .78rem; background: #fff7e6; border-color: #f0d199; color: #7a4d00; }
+.board.drag-on .col { outline: 2px dashed #c3cad6; outline-offset: -2px; }
+.board .col.over { outline: 2px solid var(--c); background: #e3e8f0; }
+.drop-hint { color: #a3abb8; font-size: .8rem; margin: .3em 0; text-align: center; }
+.toast { position: fixed; left: 50%; bottom: 1.2em; transform: translateX(-50%); background: #1d2330; color: #fff; padding: .6em .8em .6em 1em; border-radius: 8px;
+  display: flex; gap: .6em; align-items: center; box-shadow: 0 8px 30px rgba(0,0,0,.25); z-index: 10; max-width: 95vw; }
+.toast[hidden] { display: none !important; }
+.toast button { background: transparent; color: #fff; border-color: #5d6677; padding: .3em .7em; }
+.toast button:first-of-type { background: #fff; color: #1d2330; border-color: #fff; }
+.absences { border-top: 1px solid var(--line); padding-top: .6em; display: flex; flex-direction: column; gap: .5em; }
+.absences .row input[type=date], .absences .row select { width: auto; }
+dialog .row h2.grow { margin: 0; }
