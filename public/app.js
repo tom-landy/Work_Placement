@@ -1032,6 +1032,14 @@ function editStudent(id, focus) {
 }
 $('#btn-add-student').onclick = () => editStudent(null);
 
+// A close button (×) in the top-right of every dialog; same as Cancel
+for (const dlg of $$('dialog')) {
+  const x = Object.assign(document.createElement('button'), { type: 'button', className: 'dlg-x', textContent: '×', title: 'Close' });
+  x.setAttribute('aria-label', 'Close');
+  x.onclick = () => dlg.close('cancel');
+  dlg.prepend(x);
+}
+
 /* Month calendars from the start date to today (or the end date), newest month last. */
 function renderAttendance(s) {
   const el = $('#att-cal');

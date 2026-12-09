@@ -97,7 +97,13 @@ td.cbar { box-shadow: inset 4px 0 0 var(--cc, transparent); padding-left: 1em; }
 .no { color: #c9c7dd; }
 
 /* ---------- Dialogs and toast ---------- */
-dialog { border: 0; border-radius: 14px; padding: 1.4em; width: min(740px, 95vw); box-shadow: 0 24px 70px rgba(30, 20, 80, .35); }
+dialog { border: 0; border-radius: 14px; padding: 0; overflow: hidden; width: min(740px, 95vw); box-shadow: 0 24px 70px rgba(30, 20, 80, .35); }
+/* Scroll inside the dialog so the scrollbar doesn't square off the rounded corners */
+dialog > form { padding: 1.4em 1.6em; max-height: calc(100dvh - 3em); overflow: auto; }
+.dlg-x { position: absolute; top: .55em; right: .7em; z-index: 2; width: 2.1em; height: 2.1em; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; font-size: 1.35rem; line-height: 1; color: var(--muted); }
+.dlg-x:hover { background: #e81123; color: #fff; }
+dialog > form > .row:first-child, dialog > form > h2:first-child { padding-right: 2.6em; }
 dialog::backdrop { background: rgba(30, 27, 58, .5); }
 dialog h3 { margin: .4em 0 0; color: var(--accent-dark); }
 dialog .row h2.grow { margin: 0; }
