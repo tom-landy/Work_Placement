@@ -745,15 +745,18 @@ function renderDashboard() {
 
   // Progress by class
   const classes = c ? db.classes.filter(x => x.id === c) : db.classes;
-  $('#class-bars').innerHTML = classes.length ? classes.map(k => {
-    const ss = db.students.filter(s => s.classId === k.id);
+  const barRow = (id, label, colour, ss, extra = '') => {
     const cc = {}; for (const s of ss) { const st = stageOf(s, today); cc[st] = (cc[st] || 0) + 1; }
     const placed = (cc['On placement'] || 0) + (cc['Arranged'] || 0) + (cc['Completed'] || 0);
     const segs = STAGES.filter(st => cc[st.key]).map(st =>
       `<div title="${esc(st.label)}: ${cc[st.key]}" data-stage="${esc(st.key)}" data-flex="${cc[st.key]}" data-c="${st.colour}">${cc[st.key]}</div>`).join('');
-    return `<div class="bar-row" data-class="${esc(k.id)}"><span class="label cbar" data-cc="${esc(k.colour)}">${esc(k.name)}</span>
+    return `<div class="bar-row ${extra}" data-class="${esc(id)}"><span class="label cbar" data-cc="${esc(colour)}">${esc(label)}</span>
       <div class="bar">${segs}</div><span class="num">${placed}/${ss.length} placed</span></div>`;
-  }).join('') : '<p class="muted">Import students to see progress by class.</p>';
+  };
+  const allRow = !c && classes.length > 1 && db.students.length ? barRow('', 'All', '#1e1b4b', db.students, 'all-row') : '';
+  $('#class-bars').innerHTML = classes.length
+    ? allRow + classes.map(k => barRow(k.id, k.name, k.colour, db.students.filter(s => s.classId === k.id))).join('')
+    : '<p class="muted">Import students to see progress by class.</p>';
   $$('#class-bars .bar-row').forEach(row => {
     row.querySelector('.label').onclick = () => goStudents('', row.dataset.class);
     row.querySelectorAll('[data-stage]').forEach(seg => seg.onclick = () => goStudents(seg.dataset.stage, row.dataset.class));

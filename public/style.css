@@ -147,6 +147,12 @@ dialog.wide { width: min(1320px, 96vw); }
 .pill.green { background: #dcf5ea; color: #0b6b4a; }
 .row.end { justify-content: flex-end; margin-top: 1rem; }
 
+.bar-row.all-row { padding-bottom: .6em; margin-bottom: .7em; border-bottom: 1px solid var(--line, #e5e7f0); }
+.bar-row.all-row .label { font-weight: 800; }
+.bar-row.all-row .bar { height: 1.7em; }
+.progress-card { margin-bottom: 1em; }
+.board { margin-bottom: 1.2em; }
+
 @media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
 
 .prog-cell { min-width: 150px; }
