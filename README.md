@@ -18,6 +18,12 @@ For each student it records the employer, which days they attend, hours per day 
 - Dropping on **On placement** sets the start date to today if there isn't one (or asks before moving a future start date). Dragging back to **Arranged** asks before clearing the start date.
 - **Sickness:** open a student and press **Mark sick today**, or add any date under Absences (Sick or Other absence, with hours). Up to 35 sick hours still count towards the target (DfE guidance, changeable in Settings). Sick hours over that, and other absences, are taken off expected hours and push the finish date back. Record the date and hours only, not the illness.
 
+## Importing placement agreements
+
+Press **Import agreement** (Dashboard or Students) or drag one or more `.docx` agreements onto the page. The file is read in the browser on this PC and is never uploaded. The app picks out the employer, student, placement dates, workplace address and postcode, working days, hours (from start and finish times, or weekly hours), and the line manager's name, phone and email. It shows them in a form to check before saving. Saving creates or updates the employer, never blanking existing details, links the student and sets them to Arranged.
+
+Reading stops at the "Job Profile" heading, so the Student Details Sheet (date of birth, medical information, emergency contacts) is never read, even when filled in.
+
 ## How hours are worked out
 
 Expected hours = hours from earlier placements + (each attendance day from the start date to today × hours per day). England and Wales bank holidays are skipped automatically (worked out from the standard rules, checked against GOV.UK for 2021 to 2029). Every other attendance day counts, including college holidays. One-off extra bank holidays can be added in Settings > Other days off. Hours only count once the stage is Arranged. This is an estimate from the pattern, not a timesheet. Put confirmed hours in the student record when you get timesheets and the dashboard flags any that are more than two days behind.

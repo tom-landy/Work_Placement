@@ -9,6 +9,7 @@
 <title>Work Placements</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
+<script src="agreement.js" defer></script>
 </head>
 <body>
 
@@ -65,6 +66,7 @@
     <section id="view-overview" class="view">
       <div class="toolbar">
         <h2 class="grow">Dashboard <small id="dash-date" class="muted"></small></h2>
+        <button class="btn-agreement" title="Read a Word placement agreement and fill in the employer and placement details">Import agreement</button>
         <select id="d-class"></select>
       </div>
       <div id="kpis" class="kpis"></div>
@@ -97,6 +99,7 @@
         <select id="f-status"></select>
         <input id="f-search" type="search" placeholder="Search name, number, employer, notes">
         <span class="spacer"></span>
+        <button class="btn-agreement">Import agreement</button>
         <button id="btn-import">Import students</button>
         <button id="btn-add-student" class="primary">Add student</button>
       </div>
@@ -302,6 +305,52 @@
 </dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<input type="file" id="agreement-file" accept=".docx" multiple hidden>
+
+<!-- Placement agreement review -->
+<dialog id="dlg-agreement">
+  <form method="dialog" id="form-agreement" class="stack" autocomplete="off">
+    <h2>Placement agreement</h2>
+    <p id="ag-file" class="muted small"></p>
+    <div class="grid2">
+      <label class="span2">Student <select name="studentId" required></select>
+        <small id="ag-student-note" class="muted"></small></label>
+    </div>
+    <h3>Employer</h3>
+    <div class="grid2">
+      <label class="span2">Save as <select name="employerId"></select></label>
+      <label class="span2">Employer name <input name="empName" required></label>
+      <label class="span2">Address <input name="address"></label>
+      <label>Postcode <input name="postcode"></label>
+      <label>Line manager <input name="contact"></label>
+      <label>Phone <input name="phone"></label>
+      <label>Email <input name="email" type="email"></label>
+    </div>
+    <h3>Placement</h3>
+    <div class="grid2">
+      <label>Start date <input type="date" name="startDate"></label>
+      <label>End date (if known) <input type="date" name="endDate"></label>
+      <fieldset class="span2 days"><legend>Attends on</legend>
+        <label class="check"><input type="checkbox" name="a1"> Mon</label>
+        <label class="check"><input type="checkbox" name="a2"> Tue</label>
+        <label class="check"><input type="checkbox" name="a3"> Wed</label>
+        <label class="check"><input type="checkbox" name="a4"> Thu</label>
+        <label class="check"><input type="checkbox" name="a5"> Fri</label>
+        <label class="check"><input type="checkbox" name="a6"> Sat</label>
+        <label class="check"><input type="checkbox" name="a0"> Sun</label>
+      </fieldset>
+      <label>Hours per day <input type="number" name="hoursPerDay" min="0" max="12" step="0.25"></label>
+      <label class="check"><input type="checkbox" name="signed"> Agreement signed</label>
+    </div>
+    <div id="ag-notes" class="calc small"></div>
+    <p class="muted small">Read on this computer only. The student details sheet (date of birth, medical, emergency contacts) is not read.</p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate>Skip</button>
+      <button value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
 
 </body>
 </html>
