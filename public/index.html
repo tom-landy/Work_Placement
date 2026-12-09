@@ -286,7 +286,6 @@
       <label>Workplace supervisor <input name="supervisor"></label>
       <label>Supervisor phone <input name="supervisorPhone" type="tel"></label>
       <label class="span2">Supervisor email <input name="supervisorEmail" type="email"></label>
-      <label class="check"><input type="checkbox" name="riskAssessment"> Risk assessment done</label>
       <label class="check"><input type="checkbox" name="parentConsent"> Placement agreement signed</label>
       <label class="span2">Notes <textarea name="notes" rows="3"></textarea>
         <small class="muted">Avoid health, SEN or other special category details unless they are needed for the placement.</small></label>
@@ -312,7 +311,6 @@
       <label>Main contact <input name="contact"></label>
       <label>Phone <input name="phone" type="tel"></label>
       <label>Email <input name="email" type="email"></label>
-      <label>H&amp;S / insurance checked on <input name="hsChecked" type="date"></label>
       <label class="span2">Notes <textarea name="notes" rows="2"></textarea></label>
     </div>
     <h3>Contact log</h3>
@@ -359,7 +357,7 @@
   <form method="dialog">
     <h2>Import coordinator sheet</h2>
     <p id="tracker-summary" class="muted"></p>
-    <p class="muted">Orange and green rows set the student to Arranged (On placement once the start date is reached). A tick in ELI / H&amp;S marks the risk assessment and insurance as done. Nothing is blanked out. Notes, ages and towns in the sheet are not read.</p>
+    <p class="muted">Orange and green rows set the student to Arranged (On placement once the start date is reached). Nothing is blanked out. Notes, ages and towns in the sheet are not read.</p>
     <div id="tracker-warn"></div>
     <div id="tracker-table" class="table-wrap"></div>
     <div class="row end">
@@ -403,7 +401,6 @@
       </fieldset>
       <label>Hours per day <input type="number" name="hoursPerDay" min="0" max="12" step="0.25"></label>
       <label class="check"><input type="checkbox" name="signed"> Agreement signed</label>
-      <label class="check span2"><input type="checkbox" name="confirmed"> Coordinator has confirmed insurance and risk assessment (marks both as done today)</label>
     </div>
     <div id="ag-notes" class="calc small"></div>
     <p class="muted small">Read on this computer only. The student details sheet (date of birth, medical, emergency contacts) is not read.</p>

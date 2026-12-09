@@ -5,8 +5,8 @@
     orange = arranged, going through checks    green = arranged and confirmed
     no colour = no placement yet (nothing is changed)
   Only these columns are read: Student (name only), Placement, Placement Contact Details,
-  ELI / H&S on file, Placement Agreement, Placement Day, Due out.
-  Never read: Notes, and the age and town under each student's name.
+  Placement Agreement, Placement Day, Due out.
+  Never read: ELI / H&S, Notes, and the age and town under each student's name.
 */
 
 /* ---------- .xlsx reading ---------- */
@@ -71,7 +71,7 @@ async function readXlsxRows(file) {
 
 /* ---------- Interpreting the tracker ---------- */
 const TRACKER_COLS = {
-  student: /^student\b/i, placement: /^placement$/i, contact: /contact/i, checks: /\beli\b|h\s*&\s*s/i,
+  student: /^student\b/i, placement: /^placement$/i, contact: /contact/i,
   agreement: /agreement/i, days: /\bday/i, due: /due/i,
 };
 const firstLine = v => String(v ?? '').split('\n')[0].trim();
@@ -124,8 +124,6 @@ function interpretTracker(rows) {
       const pLines = String(get(r, 'placement')).split('\n').map(x => x.trim()).filter(Boolean);
       row.town = pLines.length > 1 && pLines[1].length < 40 && !/[@\d]/.test(pLines[1]) ? pLines[1] : '';
       Object.assign(row, parseContact(get(r, 'contact')));
-      row.checksOk = ticked(get(r, 'checks'));
-      row.checksNote = row.checksOk ? '' : firstLine(get(r, 'checks'));
       row.signed = ticked(get(r, 'agreement'));
       row.days = parseDays(firstLine(get(r, 'days')));
       row.startDate = parseDue(get(r, 'due'));
@@ -153,7 +151,6 @@ function trackerChanges(r, s) {
   if (r.employerName && (!e || e.id !== matchEmployer(r.employerName)?.id)) ch.push(`employer → ${r.employerName}${matchEmployer(r.employerName) ? '' : ' (new)'}`);
   if (r.startDate && r.startDate !== s.startDate) ch.push(`start → ${fmtDate(r.startDate, true)}`);
   if (r.days.length && JSON.stringify(r.days) !== JSON.stringify([...(s.days || [])].sort())) ch.push(`days → ${r.days.map(d => DAY_NAMES[d]).join(', ')}`);
-  if (r.checksOk && !s.riskAssessment) ch.push('risk assessment + insurance done');
   if (r.signed && !s.parentConsent) ch.push('agreement signed');
   if (r.contact && r.contact !== s.supervisor) ch.push('supervisor details');
   return ch;
@@ -166,21 +163,20 @@ function showTracker(fileName) {
   const body = placed.map((r, i) => {
     const s = db.students.find(x => x.id === r.studentId);
     const ch = trackerChanges(r, s);
-    const checks = r.checksOk ? 'ELI / H&S ✓' : `<span class="warn">${esc(r.checksNote || 'ELI / H&S not on file')}</span>`;
     return `<tr data-i="${i}">
       <td><input type="checkbox" data-apply ${s && ch.length ? 'checked' : ''}></td>
       <td><strong>${esc(initialOnly(r.name))}</strong><br><small class="muted">${esc(r.group || '')}</small></td>
       <td><select data-student><option value="">Not matched: choose…</option>${opts}</select></td>
-      <td><span class="pill ${r.kind}">${r.kind === 'green' ? 'Confirmed' : 'Checks in progress'}</span></td>
+      <td><span class="pill ${r.kind}">${r.kind === 'green' ? 'Confirmed' : 'Being arranged'}</span></td>
       <td>${esc(r.employerName || '')}<br><small class="muted">${esc(r.contact || '')}</small></td>
-      <td><small>${checks}${r.signed ? '<br>Agreement ✓' : ''}</small></td>
+      <td><small>${r.signed ? 'Signed ✓' : ''}</small></td>
       <td class="tr-changes"><small>${ch.length ? esc(ch.join('; ')) : (s ? '<span class="muted">Already up to date</span>' : '')}</small></td></tr>`;
   }).join('');
   // Students the app has as arranged but the sheet shows without a placement
   const mismatch = others.map(r => db.students.find(s => s.id === r.studentId)).filter(s => s && s.status !== 'No placement');
   $('#tracker-summary').textContent = `${fileName}: ${placed.length} with a placement (orange or green), ${others.length} with no placement yet (left unchanged).`;
   $('#tracker-table').innerHTML = placed.length
-    ? `<table><thead><tr><th></th><th>In sheet</th><th>Student in app</th><th>Sheet status</th><th>Employer</th><th>Checks</th><th>Will change</th></tr></thead><tbody>${body}</tbody></table>`
+    ? `<table><thead><tr><th></th><th>In sheet</th><th>Student in app</th><th>Sheet status</th><th>Employer</th><th>Agreement</th><th>Will change</th></tr></thead><tbody>${body}</tbody></table>`
     : '<p class="muted">No orange or green rows found.</p>';
   $('#tracker-warn').innerHTML = mismatch.length
     ? `<p class="warn">In the app as arranged or completed, but no placement in the sheet: ${mismatch.map(s => esc(nameOf(s))).join(', ')}. Not changed; check with the coordinator.</p>` : '';
@@ -219,7 +215,6 @@ function applyTracker(placed) {
       if (r.contact) e.contact = r.contact;
       if (r.phone) e.phone = r.phone;
       if (r.email) e.email = r.email;
-      if (r.checksOk && !e.hsChecked) e.hsChecked = today;     // coordinator has ELI / H&S on file
     }
     Object.assign(s, {
       employerId: e ? e.id : s.employerId,
@@ -229,7 +224,6 @@ function applyTracker(placed) {
       supervisor: r.contact || s.supervisor || '',
       supervisorPhone: r.phone || s.supervisorPhone || '',
       supervisorEmail: r.email || s.supervisorEmail || '',
-      riskAssessment: r.checksOk || !!s.riskAssessment,
       parentConsent: r.signed || !!s.parentConsent,
       updated: new Date().toISOString(),
     });

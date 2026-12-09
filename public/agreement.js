@@ -209,7 +209,6 @@ function showAgreement(r, fileName) {
   f.endDate.value = r.endDate;
   for (const d of DAY_KEYS) f['a' + d].checked = r.days.includes(d);
   f.hoursPerDay.value = r.hoursPerDay ?? '';
-  f.confirmed.checked = true;
 
   // What was and wasn't found, with the agreement's own wording where it needs a human
   const notes = [];
@@ -247,7 +246,6 @@ function saveAgreement(f) {
   for (const [k, fk] of [['name', 'empName'], ['address', 'address'], ['postcode', 'postcode'], ['contact', 'contact'], ['phone', 'phone'], ['email', 'email']]) {
     if (val(fk)) e[k] = val(fk);       // fill or update, never blank out
   }
-  if (f.confirmed.checked) e.hsChecked = todayISO();   // coordinator has confirmed insurance and risk assessment
   const days = DAY_KEYS.filter(d => f['a' + d].checked);
   Object.assign(s, {
     employerId: e.id,
@@ -259,7 +257,6 @@ function saveAgreement(f) {
     supervisorPhone: val('phone') || s.supervisorPhone || '',
     supervisorEmail: val('email') || s.supervisorEmail || '',
     parentConsent: f.signed.checked || !!s.parentConsent,
-    riskAssessment: f.confirmed.checked || !!s.riskAssessment,
     status: s.status === 'Completed' ? 'Completed' : 'Arranged',
     updated: new Date().toISOString(),
   });

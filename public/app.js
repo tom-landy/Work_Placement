@@ -452,11 +452,12 @@ function migrate(d) {
   d.classes ??= []; d.students ??= []; d.employers ??= [];
   d.accounts ??= []; d.log ??= [];
   d.settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
-  for (const e of d.employers) e.contacts ??= [];
+  for (const e of d.employers) { e.contacts ??= []; delete e.hsChecked; }
   ensureClassColours(d);
   for (const st of d.students) {
     st.days ??= [];
     st.absences ??= [];
+    delete st.riskAssessment;
     st.status = LEGACY_STATUS[st.status] ?? (STATUSES.includes(st.status) ? st.status : 'No placement');
     const ini = initialOf(st.lastName);
     if (st.lastName !== ini) { st.lastName = ini; d.meta.truncated = true; }
@@ -704,14 +705,6 @@ function renderDashboard() {
   for (const { e, i } of due) items.push(`<li class="lv-contact"><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: contact due${i.last ? ` (last ${esc(fmtDate(i.last, true))})` : ' (never contacted)'}</button>
       <button class="small-btn" data-log="${esc(e.id)}">Contacted today</button></li>`);
   const yearAgoISO = addDays(today, -365), soonISO = addDays(today, 14);
-  // One line per employer whose H&S / insurance check is missing or old (for students currently arranged with them)
-  const hsDue = new Map();
-  for (const s of list) {
-    const e = s.status === 'Arranged' && employer(s.employerId);
-    if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) (hsDue.get(e) || hsDue.set(e, []).get(e)).push(nameOf(s));
-  }
-  for (const [e, names] of hsDue) items.push(`<li class="lv-admin"><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: H&amp;S / insurance check ${e.hsChecked ? `last done ${esc(fmtDate(e.hsChecked, true))}` : 'not recorded'} (${esc(names.join(', '))})</button>
-      <button class="small-btn" data-hs="${esc(e.id)}">Confirmed today</button></li>`);
   for (const s of list) {
     const name = nameOf(s), h = H.get(s.id), deadline = cls(s.classId)?.deadline;
     const add = (t, lv = 'admin') => items.push(`<li class="lv-${lv}"><button class="link" data-id="${esc(s.id)}">${esc(name)}: ${esc(t)}</button></li>`);
@@ -719,7 +712,6 @@ function renderDashboard() {
       if (!s.employerId) add('arranged but no employer set');
       if (!s.startDate || !s.days?.length || !+s.hoursPerDay) add('start date, days or hours missing');
       if (!s.parentConsent) add('placement agreement not signed');
-      if (!s.riskAssessment) add('risk assessment not done');
       if (h.ready && h.endShort > 0) add(`ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} h short of ${h.target}`, 'crit');
       else if (h.ready && deadline && h.finish && h.finish > deadline) add(`reaches ${h.target} h on ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`, 'crit');
       if (h.complete) add(`should have reached ${h.target} h. Check timesheets and mark Completed`, 'good');
@@ -744,12 +736,6 @@ function renderDashboard() {
   $$('#alerts [data-id]').forEach(b => b.onclick = () => editStudent(b.dataset.id));
   $$('#alerts [data-emp]').forEach(b => b.onclick = () => editEmployer(b.dataset.emp));
   $$('#alerts [data-cls]').forEach(b => b.onclick = () => goStudents('No placement', b.dataset.cls));
-  $$('#alerts [data-hs]').forEach(b => b.onclick = () => {
-    const e = employer(b.dataset.hs);
-    e.hsChecked = today;
-    changed();
-    toast(`${e.name}: H&S / insurance check recorded as ${fmtDate(today, true)}.`);
-  });
   $$('#alerts [data-log]').forEach(b => b.onclick = () => {
     const note = prompt('Contacted today. Any note? (optional)', '');
     if (note === null) return;
@@ -901,13 +887,13 @@ function renderStudents() {
   if (!db.classes.length && !db.students.length) { el.innerHTML = '<div class="empty">No students yet. Use Import students to paste your list.</div>'; return; }
   if (!list.length) { el.innerHTML = `<div class="empty">${db.students.length ? 'No students match.' : 'No students yet. Add one or import your list.'}</div>`; return; }
   const tick = b => b ? '<span class="yes">✔</span>' : '<span class="no">✗</span>';
-  el.innerHTML = `<table><thead><tr><th>Name</th><th>Student no.</th><th>Class</th><th>Stage</th><th>Employer</th><th>Attends</th><th class="num">Hours</th><th>Risk ass.</th><th>Agreement</th></tr></thead><tbody>${
+  el.innerHTML = `<table><thead><tr><th>Name</th><th>Student no.</th><th>Class</th><th>Stage</th><th>Employer</th><th>Attends</th><th class="num">Hours</th><th>Agreement</th></tr></thead><tbody>${
     list.map(s => {
       const st = stageOf(s, today), h = hoursFor(s, today);
       return `<tr class="click" data-id="${esc(s.id)}"><td class="cbar" data-cc="${esc(classColour(s.classId))}">${esc(nameOf(s))}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
       <td><span class="pill" data-c="${COLOUR[st]}">${esc(STAGE_LABEL[st])}</span></td><td>${esc(employer(s.employerId)?.name ?? '')}</td>
       <td>${esc(daysText(s))}</td><td class="num">${h.ready || h.prior ? `${fmtHours(h.expected)} / ${h.target}` : ''}</td>
-      <td>${tick(s.riskAssessment)}</td><td>${tick(s.parentConsent)}</td></tr>`;
+      <td>${tick(s.parentConsent)}</td></tr>`;
     }).join('')}</tbody></table><p class="muted">${list.length} shown</p>`;
   $$('#students-table tr[data-id]').forEach(tr => tr.onclick = () => editStudent(tr.dataset.id));
 }
@@ -1152,16 +1138,15 @@ function renderEmployers() {
   const el = $('#employers-table');
   if (!list.length) { el.innerHTML = `<div class="empty">${db.employers.length ? 'No employers match.' : 'No employers yet.'}</div>`; return; }
   const yearAgoISO = addDays(today, -365);
-  el.innerHTML = `<table><thead><tr><th>Employer</th><th>Contact</th><th>Phone / email</th><th>Last contacted</th><th>Next due</th><th>H&amp;S checked</th><th class="num">Students</th></tr></thead><tbody>${
+  el.innerHTML = `<table><thead><tr><th>Employer</th><th>Contact</th><th>Phone / email</th><th>Last contacted</th><th>Next due</th><th class="num">Students</th></tr></thead><tbody>${
     list.map(e => {
       const n = db.students.filter(s => s.employerId === e.id).length;
       const ci = contactInfo(e, today), lc = lastContact(e);
-      const hs = e.hsChecked ? (e.hsChecked < yearAgoISO ? `<span class="warn">${esc(fmtDate(e.hsChecked, true))} (old)</span>` : esc(fmtDate(e.hsChecked, true))) : '<span class="warn">Not recorded</span>';
       return `<tr class="click" data-id="${esc(e.id)}"><td>${esc(e.name)}<br><small class="muted">${esc(e.sector)}</small></td><td>${esc(e.contact)}</td>
         <td>${esc(e.phone)}${e.email ? '<br><small>' + esc(e.email) + '</small>' : ''}</td>
         <td>${lc ? esc(fmtDate(lc, true)) : '<span class="muted">Never</span>'}</td>
         <td class="${ci?.overdue ? 'error' : ci?.soon ? 'warn' : ''}">${ci ? esc(fmtDate(ci.due, true)) : '<span class="muted">No active placement</span>'}</td>
-        <td>${hs}</td><td class="num">${n}</td></tr>`;
+        <td class="num">${n}</td></tr>`;
     }).join('')}</tbody></table>`;
   $$('#employers-table tr[data-id]').forEach(tr => tr.onclick = () => editEmployer(tr.dataset.id));
 }
@@ -1326,12 +1311,12 @@ $('#btn-export-csv').onclick = () => {
   const today = todayISO();
   const head = ['Student number', 'First name', 'Surname initial', 'College email', 'Class', 'Stage', 'Employer', 'Employer contact', 'Employer phone', 'Employer email',
     'Employer last contacted', 'Start', 'End', 'Days', 'Hours per day', 'Hours from earlier placements', 'Expected hours to date', 'Hours required', 'Projected to reach',
-    'Sick hours', 'Other absence hours', 'Confirmed hours', 'Confirmed on', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Risk assessment', 'Agreement signed', 'Notes'];
+    'Sick hours', 'Other absence hours', 'Confirmed hours', 'Confirmed on', 'Supervisor', 'Supervisor phone', 'Supervisor email', 'Agreement signed', 'Notes'];
   const rows = [...db.students].sort(sortByName).map(s => {
     const e = employer(s.employerId), h = hoursFor(s, today);
     return [s.studentNumber, s.firstName, s.lastName, s.collegeEmail, className(s.classId), stageOf(s, today), e?.name, e?.contact, e?.phone, e?.email,
       lastContact(e), s.startDate, s.endDate, daysText(s), s.hoursPerDay, s.priorHours, h.ready || h.prior ? fmtHours(h.expected) : '', h.target, h.finish,
-      h.sick || '', h.otherAbsent || '', s.confirmedHours, s.confirmedOn, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.riskAssessment ? 'Yes' : 'No', s.parentConsent ? 'Yes' : 'No', s.notes];
+      h.sick || '', h.otherAbsent || '', s.confirmedHours, s.confirmedOn, s.supervisor, s.supervisorPhone, s.supervisorEmail, s.parentConsent ? 'Yes' : 'No', s.notes];
   });
   download(`placements-${today}.csv`, '﻿' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
 };

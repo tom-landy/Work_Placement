@@ -8,7 +8,7 @@ For each student it records the employer, which days they attend, hours per day 
 
 - **Counts:** on placement, arranged but not started, no placement yet, won't meet hours in time, employer contacts due.
 - **Employer contacts due:** employers with students on placement whose last contact was 3+ months ago (or never, counted from the placement start). "Contacted today" logs it. "Add reminders to Outlook" downloads a calendar file with one reminder per employer. It holds employer names and contact details only, no student data. Download it again after logging contacts; Outlook updates the existing reminders.
-- **Needs attention:** missing agreement or risk assessment, employer H&S check over a year old, won't reach hours before the end date or deadline, confirmed timesheet hours well behind expected, starting soon but not confirmed.
+- **Needs attention:** agreement not signed, won't reach hours before the end date or deadline, confirmed timesheet hours well behind expected, starting soon but not confirmed.
 - **Placements table:** expected hours to date with a progress bar, projected date the target is reached, employer contact details and when they were last contacted.
 - **Progress by class** bars and a **stage board** (No placement yet, Arranged, On placement, Completed), with a coloured bar on each card showing the class. Set class colours in Settings > Classes. When a student leaves, open them and press Delete. "On placement" is automatic once the start date passes.
 
@@ -22,14 +22,13 @@ For each student it records the employer, which days they attend, hours per day 
 
 **Import coordinator sheet** (Dashboard or Students, or drag the .xlsx onto the page) reads the coordinator's spreadsheet in the browser. The file never leaves the PC.
 
-- Rows coloured **orange** (arranged, going through checks) or **green** (confirmed) set the student to Arranged. They show as On placement once the start date is reached. Uncoloured rows are left alone.
+- Rows coloured **orange** (being arranged) or **green** (confirmed) set the student to Arranged. They show as On placement once the start date is reached. Uncoloured rows are left alone.
 - From each coloured row it takes the employer (a trailing "- TBC" is dropped), the contact name, phone and email, the days, and the start date from "Due out" (for example "10 NOV 26 onwards").
-- A tick in **ELI / H&S on file** marks the student's risk assessment as done and sets the employer's H&S / insurance date to today, if it has none.
 - A tick in the agreement column marks the agreement signed. A note there (such as "sent out") does not.
 - Students are matched by first name and surname initial. Unmatched rows can be matched by hand in the review table. Nothing is applied until you click **Apply ticked rows**, and nothing is blanked out.
 - It warns about students the app has as arranged but the sheet shows with no placement. It doesn't change them.
-- **Not read:** the Notes column, and the age and town under each student's name. Hours per day aren't in the sheet, so set them per student.
-- Columns are found by their headings (Student, Placement, Placement Contact Details, ELI / H&S on file, Placement Agreement…, Placement Day, Due out), so the order can change.
+- **Not read:** the ELI / H&S column, the Notes column, and the age and town under each student's name. Hours per day aren't in the sheet, so set them per student.
+- Columns are found by their headings (Student, Placement, Placement Contact Details, Placement Agreement…, Placement Day, Due out), so the order can change.
 
 ## Importing placement agreements
 
