@@ -164,3 +164,8 @@ td.cbar { box-shadow: inset 4px 0 0 var(--cc, transparent); padding-left: 1em; }
 .board-head h3 { margin: 0; }
 .board-head .legend { margin: 0; }
 input.swatch { width: 2.6em; height: 2em; padding: .1em; cursor: pointer; }
+
+/* Class groups inside board columns */
+.grp + .grp { margin-top: .7em; }
+.grp-head { font-size: .78rem; font-weight: 600; color: var(--muted); margin: 0 0 .35em; padding-left: .45em; border-left: 4px solid var(--cc); display: flex; gap: .4em; }
+.grp-head span { font-weight: 400; }

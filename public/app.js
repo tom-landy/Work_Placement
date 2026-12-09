@@ -250,6 +250,8 @@ function resetIdle() {
 const initialOf = v => (String(v ?? '').trim().split(/\s+/).pop() || '').charAt(0).toUpperCase();
 const nameOf = s => `${s.firstName} ${s.lastName}`.trim();
 const sortByName = (a, b) => nameOf(a).localeCompare(nameOf(b));
+const classOrder = id => (db.classes.find(c => c.id === id)?.name ?? '\uffff');
+const sortByClassName = (a, b) => classOrder(a.classId).localeCompare(classOrder(b.classId), 'en', { numeric: true }) || sortByName(a, b);
 
 function migrate(d) {
   const now = new Date().toISOString();
@@ -479,7 +481,7 @@ function renderDashboard() {
   // Placements table: arranged or on placement
   const rows = list.filter(s => s.status === 'Arranged').sort((a, b) => {
     const sa = stageOf(a, today), sb = stageOf(b, today);
-    return sa === sb ? sortByName(a, b) : sa === 'On placement' ? -1 : 1;
+    return sa === sb ? sortByClassName(a, b) : sa === 'On placement' ? -1 : 1;
   });
   $('#hours-table').innerHTML = rows.length ? `<table><thead><tr><th>Student</th><th>Employer</th><th>Attends</th><th>Started</th><th>Hours to date</th><th>Last contact</th></tr></thead><tbody>${
     rows.map(s => {
@@ -570,16 +572,25 @@ function renderDashboard() {
     .map(k => `<span><i data-c="${esc(k.colour)}"></i>${esc(k.name)}</span>`).join('');
   const showClass = !c && db.classes.length > 1;
   $('#board').innerHTML = STAGES.map(st => {
-    const ss = all.filter(s => stageOf(s, today) === st.key).sort(sortByName);
-    return `<div class="col${st.key === 'No placement' ? ' wide' : ''}" data-c="${st.colour}" data-drop="${esc(st.key)}"><h4><span>${esc(st.label)}</span><span>${ss.length}</span></h4><div class="cards">${
-      ss.map(s => {
+    const ss = all.filter(s => stageOf(s, today) === st.key).sort(sortByClassName);
+    const card = s => {
         const h = H.get(s.id), e = employer(s.employerId);
-        const sub = [showClass && className(s.classId), e?.name, st.key === 'On placement' && h.ready && `${fmtHours(h.expected)}/${h.target} h`,
+        const sub = [e?.name, st.key === 'On placement' && h.ready && `${fmtHours(h.expected)}/${h.target} h`,
           st.key === 'Arranged' && s.startDate && `starts ${fmtDate(s.startDate)}`].filter(Boolean).join(' · ');
         const todo = s.status === 'Arranged' ? missingDetails(s) : [];
         return `<div class="chip" data-cc="${esc(classColour(s.classId))}" draggable="true" tabindex="0" role="button" data-id="${esc(s.id)}">${esc(nameOf(s))}${sub ? `<small>${esc(sub)}</small>` : ''}${
           todo.length ? `<button class="complete" data-complete="${esc(s.id)}" title="Missing: ${esc(todo.join(', '))}">Complete details</button>` : ''}</div>`;
-      }).join('') || '<p class="drop-hint">Drop here</p>'}</div></div>`;
+    };
+    // One group per class, in class-name order
+    const groups = [];
+    for (const s of ss) {
+      const g = groups[groups.length - 1];
+      if (g && g.classId === s.classId) g.items.push(s); else groups.push({ classId: s.classId, items: [s] });
+    }
+    const body = !ss.length ? '<p class="drop-hint">Drop here</p>'
+      : showClass ? groups.map(g => `<div class="grp"><div class="grp-head" data-cc="${esc(classColour(g.classId))}">${esc(className(g.classId))} <span>${g.items.length}</span></div><div class="cards">${g.items.map(card).join('')}</div></div>`).join('')
+      : `<div class="cards">${ss.map(card).join('')}</div>`;
+    return `<div class="col${st.key === 'No placement' ? ' wide' : ''}" data-c="${st.colour}" data-drop="${esc(st.key)}"><h4><span>${esc(st.label)}</span><span>${ss.length}</span></h4>${body}</div>`;
   }).join('');
   $$('#board .chip').forEach(card => {
     card.onclick = () => editStudent(card.dataset.id);
@@ -677,7 +688,7 @@ function renderStudents() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  }).sort(sortByName);
+  }).sort(sortByClassName);
 
   const el = $('#students-table');
   if (!db.classes.length && !db.students.length) { el.innerHTML = '<div class="empty">No students yet. Use Import students to paste your list.</div>'; return; }
