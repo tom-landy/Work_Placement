@@ -1,0 +1,26 @@
+# Render static site. Only the app code in public/ is served; no student data ever reaches Render.
+services:
+  - type: web
+    name: work-placements
+    runtime: static
+    buildCommand: echo "no build step"
+    staticPublishPath: ./public
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+      - path: /*
+        name: X-Robots-Tag
+        value: "noindex, nofollow"

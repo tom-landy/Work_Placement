@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Work Placements</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<!-- Lock screen -->
+<section id="lock" class="lock">
+  <div class="card lock-card">
+    <h1>Work Placements</h1>
+    <p class="muted">Data is encrypted and stored only in a folder on this computer. Nothing is sent to any server.</p>
+
+    <div id="unsupported" hidden>
+      <p class="warn">This browser can't save to a folder. Open this page in <strong>Microsoft Edge</strong> or <strong>Google Chrome</strong>.</p>
+    </div>
+
+    <div id="lock-choose" hidden>
+      <p>First, choose the folder where your data and backups will be kept. Use a folder inside your <strong>school OneDrive</strong> so every save is also backed up off this PC.</p>
+      <button id="btn-choose" class="primary">Choose data folder</button>
+    </div>
+
+    <form id="lock-unlock" hidden autocomplete="off">
+      <p>Data folder: <strong id="unlock-folder"></strong></p>
+      <label>Password <input type="password" name="pw" required autofocus autocomplete="current-password"></label>
+      <button class="primary">Unlock</button>
+      <button type="button" class="link" id="btn-change-folder">Use a different folder</button>
+    </form>
+
+    <form id="lock-setup" hidden autocomplete="off">
+      <p>No data found in <strong id="setup-folder"></strong>. Set a password to create a new encrypted data file.</p>
+      <p class="warn">There is no password reset. If you forget it, the data cannot be recovered by anyone.</p>
+      <label>New password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
+      <label>Confirm password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
+      <button class="primary">Create</button>
+      <button type="button" class="link" id="btn-change-folder2">Use a different folder</button>
+    </form>
+
+    <p id="lock-msg" class="error" role="alert"></p>
+  </div>
+</section>
+
+<!-- App -->
+<div id="app" hidden>
+  <header class="top">
+    <strong class="brand">Work Placements</strong>
+    <nav id="tabs">
+      <button data-view="overview" class="active">Overview</button>
+      <button data-view="students">Students</button>
+      <button data-view="employers">Employers</button>
+      <button data-view="settings">Settings &amp; backup</button>
+    </nav>
+    <span id="save-status" class="status"></span>
+    <button id="btn-lock">Lock</button>
+  </header>
+
+  <main>
+    <section id="view-overview" class="view">
+      <div class="toolbar">
+        <h2 class="grow">Dashboard <small id="dash-date" class="muted"></small></h2>
+        <select id="d-class"></select>
+      </div>
+      <div id="kpis" class="kpis"></div>
+
+      <div class="dash-grid">
+        <div class="card">
+          <h3>On placement today</h3>
+          <div id="working-today"></div>
+        </div>
+        <div class="card">
+          <h3>Needs attention</h3>
+          <ul id="alerts" class="alerts"></ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Progress by class</h3>
+        <div id="class-bars"></div>
+        <div id="legend" class="legend"></div>
+      </div>
+
+      <h3>Stage board</h3>
+      <div id="board" class="board"></div>
+    </section>
+
+    <section id="view-students" class="view" hidden>
+      <div class="toolbar">
+        <select id="f-class"></select>
+        <select id="f-status"></select>
+        <input id="f-search" type="search" placeholder="Search name, employer, notes">
+        <span class="spacer"></span>
+        <button id="btn-import">Import students</button>
+        <button id="btn-add-student" class="primary">Add student</button>
+      </div>
+      <div id="students-table"></div>
+    </section>
+
+    <section id="view-employers" class="view" hidden>
+      <div class="toolbar">
+        <input id="e-search" type="search" placeholder="Search employers">
+        <span class="spacer"></span>
+        <button id="btn-add-employer" class="primary">Add employer</button>
+      </div>
+      <div id="employers-table"></div>
+    </section>
+
+    <section id="view-settings" class="view" hidden>
+      <h2>Saving &amp; backup</h2>
+      <div class="card">
+        <p>Data folder: <strong id="s-folder"></strong></p>
+        <p id="s-backups" class="muted"></p>
+        <p class="muted">Every change writes the encrypted data file, a timestamped copy in <code>backups\</code> and a daily copy in <code>daily\</code>. If the folder is in OneDrive, each of those is also uploaded and versioned.</p>
+        <div class="row">
+          <button id="btn-export-enc">Download encrypted backup</button>
+          <button id="btn-restore">Restore from backup file…</button>
+          <input type="file" id="restore-file" accept=".json" hidden>
+        </div>
+      </div>
+
+      <h2>Classes</h2>
+      <div class="card">
+        <form id="form-class" class="row">
+          <input name="name" placeholder="New class, e.g. 10X" required>
+          <button class="primary">Add class</button>
+        </form>
+        <div id="classes-table"></div>
+      </div>
+
+      <h2>Export</h2>
+      <div class="card">
+        <p class="warn">CSV files are <strong>not encrypted</strong>. Only export what you need, store it on school systems, and delete it when done.</p>
+        <button id="btn-export-csv">Export students as CSV</button>
+      </div>
+
+      <h2>Password</h2>
+      <div class="card">
+        <form id="form-password" class="stack" autocomplete="off">
+          <label>Current password <input type="password" name="old" required autocomplete="current-password"></label>
+          <label>New password (12+ characters) <input type="password" name="pw" minlength="12" required autocomplete="new-password"></label>
+          <label>Confirm new password <input type="password" name="pw2" minlength="12" required autocomplete="new-password"></label>
+          <button class="primary">Change password</button>
+        </form>
+        <p class="muted">Old backups keep the old password. Keep a note of it until those age out, or delete them.</p>
+      </div>
+
+      <h2>Retention</h2>
+      <div class="card">
+        <p>Delete student records you no longer need, in line with your school's retention schedule. Backups in the folder will still hold the old data until they are pruned or deleted by hand.</p>
+        <button id="btn-wipe-students" class="danger">Delete ALL student records…</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Student dialog -->
+<dialog id="dlg-student">
+  <form method="dialog" id="form-student" class="stack">
+    <h2 data-title>Student</h2>
+    <div class="grid2">
+      <label>Student number <input name="studentNumber"></label>
+      <label>College email <input name="collegeEmail" type="email"></label>
+      <label>First name <input name="firstName" required></label>
+      <label>Last name <input name="lastName" required></label>
+      <label>Class <select name="classId" required></select></label>
+      <label>Status <select name="status"></select></label>
+      <label class="span2">Employer <select name="employerId"></select></label>
+      <label>Start date <input type="date" name="startDate"></label>
+      <label>End date <input type="date" name="endDate"></label>
+      <label>Workplace supervisor <input name="supervisor"></label>
+      <label>Supervisor phone <input name="supervisorPhone" type="tel"></label>
+      <label class="span2">Supervisor email <input name="supervisorEmail" type="email"></label>
+      <label class="check"><input type="checkbox" name="riskAssessment"> Risk assessment done</label>
+      <label class="check"><input type="checkbox" name="parentConsent"> Parental consent received</label>
+      <label class="span2">Notes <textarea name="notes" rows="3"></textarea>
+        <small class="muted">Avoid health, SEN or other special category details unless they are needed for the placement.</small></label>
+    </div>
+    <div class="row">
+      <button type="button" class="danger" data-delete>Delete</button>
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Employer dialog -->
+<dialog id="dlg-employer">
+  <form method="dialog" id="form-employer" class="stack">
+    <h2 data-title>Employer</h2>
+    <div class="grid2">
+      <label class="span2">Name <input name="name" required></label>
+      <label>Sector <input name="sector"></label>
+      <label>Postcode <input name="postcode"></label>
+      <label class="span2">Address <input name="address"></label>
+      <label>Main contact <input name="contact"></label>
+      <label>Phone <input name="phone" type="tel"></label>
+      <label>Email <input name="email" type="email"></label>
+      <label>H&amp;S / insurance checked on <input name="hsChecked" type="date"></label>
+      <label class="span2">Notes <textarea name="notes" rows="3"></textarea></label>
+    </div>
+    <div class="row">
+      <button type="button" class="danger" data-delete>Delete</button>
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Import dialog -->
+<dialog id="dlg-import">
+  <form method="dialog" id="form-import" class="stack" autocomplete="off">
+    <h2>Import students</h2>
+    <p class="muted">Copy the table from your student list (including the heading row) and paste it below, or choose a CSV file. Only <strong>student number, name, college email</strong> and <strong>class</strong> are read. Every other column, such as personal email, is ignored and never saved. Existing students are matched by student number and updated.</p>
+    <label>Put students in class
+      <select name="classId"></select>
+      <input name="newClass" placeholder="New class name, e.g. Level 3 Sport Y1" hidden>
+    </label>
+    <textarea name="csv" rows="9" spellcheck="false" placeholder="Student Number&#9;Student Name&#9;College Email&#10;SC000001&#9;Sam Example&#9;SC000001@college.example"></textarea>
+    <input type="file" name="file" accept=".csv,.txt,text/csv">
+    <p id="import-preview" class="muted" role="status"></p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="import" class="primary">Import</button>
+    </div>
+  </form>
+</dialog>
+
+</body>
+</html>

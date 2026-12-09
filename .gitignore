@@ -1,0 +1,8 @@
+# Never commit student data, exports or backups
+*.enc.json
+*.csv
+*.xlsx
+*.xls
+backups/
+daily/
+*.png
