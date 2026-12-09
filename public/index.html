@@ -71,32 +71,23 @@
 
       <div class="dash-grid">
         <div class="card">
-          <div class="row"><h3 class="grow">Employer contacts due</h3><button id="btn-ics" title="Calendar reminders for Outlook. Employer names only, no student data.">Add reminders to Outlook</button></div>
-          <div id="contacts-due"></div>
+          <h3>Placements <small class="muted" id="target-note"></small></h3>
+          <div id="hours-table"></div>
         </div>
         <div class="card">
-          <h3>Needs attention</h3>
+          <div class="row"><h3 class="grow">Needs attention</h3>
+            <button id="btn-ics" class="small-btn" title="Calendar reminders for each employer check-in. Employer details only, no student data.">Outlook reminders</button></div>
           <ul id="alerts" class="alerts"></ul>
         </div>
       </div>
 
       <div class="card">
-        <div class="row">
-          <h3 class="grow">Hours towards <span id="target-label">315</span></h3>
-          <label class="inline">Sort
-            <select id="d-sort">
-              <option value="name">Name</option>
-              <option value="hours">Fewest hours first</option>
-              <option value="finish">Latest finish first</option>
-              <option value="contact">Longest since contact</option>
-            </select>
-          </label>
-        </div>
-        <div id="hours-table"></div>
-        <p class="muted small">Expected hours are worked out from the start date, attendance days and hours per day, skipping college holidays (set in Settings) unless the student attends in holidays. They are an estimate, not a record. Use confirmed hours from timesheets to check.</p>
+        <h3>Progress by class</h3>
+        <div id="class-bars"></div>
+        <div id="legend" class="legend"></div>
       </div>
 
-      <h3>Not yet attending</h3>
+      <h3>Stage board</h3>
       <div id="board" class="board"></div>
     </section>
 

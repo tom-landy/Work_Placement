@@ -66,8 +66,6 @@ tr:last-child td { border-bottom: 0; }
 .yes { color: var(--ok); }
 .no { color: #b9c0cc; }
 
-.alerts { padding-left: 1.2em; }
-.alerts li { margin: .3em 0; }
 
 dialog { border: 0; border-radius: 12px; padding: 1.4em; width: min(640px, 95vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
 dialog::backdrop { background: rgba(20,25,35,.45); }
@@ -78,23 +76,16 @@ dialog::backdrop { background: rgba(20,25,35,.45); }
 .kpi { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--c, #b9c0cc); border-radius: 10px; padding: .8em 1em; cursor: pointer; text-align: left; }
 .kpi b { display: block; font-size: 1.9rem; font-variant-numeric: tabular-nums; }
 .kpi span { color: var(--muted); font-size: .85rem; }
-.dash-grid { display: grid; grid-template-columns: 3fr 2fr; gap: 1em; margin-bottom: 1em; }
-@media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
+.dash-grid { display: grid; grid-template-columns: 7fr 4fr; gap: 1em; margin-bottom: 1em; }
 .dash-grid h3, .card > h3 { margin-top: 0; }
 .dash-grid table { border: 0; }
 
 
-.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .7em; }
-.col { background: #eceff4; border-radius: 10px; padding: .6em; border-top: 4px solid var(--c); }
 .col h4 { margin: 0 0 .5em; font-size: .85rem; display: flex; justify-content: space-between; }
 
 .pill { color: #fff; background: var(--c, #8d96a7); }
 .kpi.static { cursor: default; }
-.alerts button.link { text-align: left; }
 
-.chips { display: flex; flex-wrap: wrap; gap: .3em; }
-.chip { padding: .2em .55em; font-size: .85rem; background: #fff; border-radius: 99px; }
-.chip small { color: var(--muted); }
 
 /* Hours dashboard */
 .kpi small { font-size: 1rem; color: var(--muted); font-weight: 400; }
@@ -120,5 +111,31 @@ fieldset.days legend { font-size: .9rem; color: var(--muted); padding: 0 .3em; }
 .narrow { max-width: 26em; }
 dialog h3 { margin: .4em 0 0; }
 @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } .span2 { grid-column: auto; } .top { flex-wrap: wrap; } }
-.alerts button.link { display: inline; text-align: left; }
 .dash-grid > .card { margin-top: 0; }
+
+/* Board: old card look, but wraps so every student is visible */
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .7em; align-items: start; }
+.col { background: #eceff4; border-radius: 10px; padding: .6em; border-top: 4px solid var(--c); min-height: 5em; }
+.col.wide { grid-column: span 2; }
+@media (max-width: 640px) { .col.wide { grid-column: auto; } }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .35em; }
+.chip { display: block; text-align: left; padding: .4em .55em; background: #fff; font-size: .88rem; }
+.chip small { display: block; color: var(--muted); font-size: .75rem; margin-top: .1em; }
+
+/* Progress by class */
+.bar-row { display: grid; grid-template-columns: 7em 1fr 6.5em; gap: .8em; align-items: center; margin: .45em 0; }
+.bar-row .label { font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { display: flex; height: 22px; border-radius: 5px; overflow: hidden; background: #eef0f4; }
+.bar > div { background: var(--c); display: grid; place-items: center; color: #fff; font-size: .75rem; font-weight: 600; min-width: 0; cursor: pointer; }
+.bar-row .num { text-align: right; color: var(--muted); font-size: .85rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .4em 1em; margin-top: .8em; font-size: .85rem; color: var(--muted); }
+.legend i { background: var(--c); display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .35em; vertical-align: -1px; }
+
+.small-btn { padding: .2em .6em; font-size: .82rem; }
+
+.alerts { list-style: none; padding: 0; margin: 0; }
+.alerts li { padding: .45em 0 .45em .7em; border-left: 3px solid #e6b8b5; margin-bottom: .35em; }
+.alerts li.muted { border-left-color: var(--line); }
+.alerts button.link { display: inline; text-align: left; }
+.alerts .small-btn { display: block; margin-top: .3em; }
+@media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }

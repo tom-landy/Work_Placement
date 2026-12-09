@@ -6,15 +6,15 @@ For each student it records the employer, which days they attend, hours per day 
 
 ## What's on the dashboard
 
-- **Counts:** placements arranged, attending now, not arranged, won't meet hours in time, employer contacts overdue.
+- **Counts:** on placement, arranged but not started, no placement yet, won't meet hours in time, employer contacts due.
 - **Employer contacts due:** employers with students on placement whose last contact was 3+ months ago (or never, counted from the placement start). "Contacted today" logs it. "Add reminders to Outlook" downloads a calendar file with one reminder per employer. It holds employer names and contact details only, no student data. Download it again after logging contacts; Outlook updates the existing reminders.
 - **Needs attention:** missing agreement or risk assessment, employer H&S check over a year old, won't reach hours before the end date or deadline, confirmed timesheet hours well behind expected, starting soon but not confirmed.
-- **Hours table:** expected hours to date with a progress bar, projected date the target is reached, employer contact details and when they were last contacted.
-- **Not yet attending:** everyone still at an earlier stage, by stage.
+- **Placements table:** expected hours to date with a progress bar, projected date the target is reached, employer contact details and when they were last contacted.
+- **Progress by class** bars and a **stage board** (No placement yet, Arranged, On placement, Completed). "On placement" is automatic once the start date passes.
 
 ## How hours are worked out
 
-Expected hours = hours from earlier placements + (each attendance day from the start date to today × hours per day). Days inside the college holidays listed in Settings are skipped unless the student is marked as attending in holidays. Hours only count once the stage is Confirmed. This is an estimate from the pattern, not a timesheet. Put confirmed hours in the student record when you get timesheets and the dashboard flags any that are more than two days behind.
+Expected hours = hours from earlier placements + (each attendance day from the start date to today × hours per day). Days inside the college holidays listed in Settings are skipped unless the student is marked as attending in holidays. Hours only count once the stage is Arranged. This is an estimate from the pattern, not a timesheet. Put confirmed hours in the student record when you get timesheets and the dashboard flags any that are more than two days behind.
 
 Set in Settings: default hours required (315), contact interval (3 months), college holidays, and per class an hours target (for example 750 for Early Years Educator) and a "hours due by" deadline.
 

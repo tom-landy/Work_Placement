@@ -8,19 +8,18 @@ const KEEP_CHANGE_BACKUPS = 200;        // backups\ : one per save
 const KEEP_DAILY_BACKUPS = 400;         // daily\   : one per day
 const DEFAULT_SETTINGS = { targetHours: 315, contactMonths: 3, holidays: [] };
 
-// Stored stages. "Attending" is worked out, not stored.
-const STATUSES = ['Not started', 'Searching', 'Employer contacted', 'Awaiting paperwork', 'Confirmed', 'Completed', 'Withdrawn'];
+// Stored stages. "On placement" is worked out (Arranged + start date reached), not stored.
+const STATUSES = ['No placement', 'Arranged', 'Completed', 'Withdrawn'];
 const STAGES = [
-  { key: 'Not started',        colour: '#8d96a7' },
-  { key: 'Searching',          colour: '#d98b00' },
-  { key: 'Employer contacted', colour: '#c26a1b' },
-  { key: 'Awaiting paperwork', colour: '#7a55d1' },
-  { key: 'Confirmed',          colour: '#2a8a57' },
-  { key: 'Attending',          colour: '#0f6b3a' },
-  { key: 'Completed',          colour: '#2456c9' },
-  { key: 'Withdrawn',          colour: '#b3261e' },
+  { key: 'No placement', label: 'No placement yet', colour: '#d98b00' },
+  { key: 'Arranged',     label: 'Arranged, not started', colour: '#7a55d1' },
+  { key: 'On placement', label: 'On placement', colour: '#0f6b3a' },
+  { key: 'Completed',    label: 'Completed', colour: '#2456c9' },
+  { key: 'Withdrawn',    label: 'Withdrawn', colour: '#b3261e' },
 ];
+const LEGACY_STATUS = { 'Not started': 'No placement', 'Searching': 'No placement', 'Employer contacted': 'No placement', 'Awaiting paperwork': 'No placement', 'Confirmed': 'Arranged' };
 const COLOUR = Object.fromEntries(STAGES.map(s => [s.key, s.colour]));
+const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.key, s.label]));
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /* ---------- State (memory only) ---------- */
@@ -229,7 +228,7 @@ async function lock() {
   if (dirty) await saveNow();
   key = null; db = null; salt = null;
   clearTimeout(idleTimer);
-  for (const id of ['kpis', 'contacts-due', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list'])
+  for (const id of ['kpis', 'class-bars', 'alerts', 'hours-table', 'board', 'students-table', 'employers-table', 'classes-table', 'holidays-table', 'log-list'])
     $('#' + id).innerHTML = '';
   $$('dialog[open]').forEach(d => d.close());
   $('#app').hidden = true;
@@ -253,13 +252,14 @@ const sortByName = (a, b) => nameOf(a).localeCompare(nameOf(b));
 
 function migrate(d) {
   const now = new Date().toISOString();
-  d.version = 2;
+  d.version = 3;
   d.meta ??= { created: now, updated: now };
   d.classes ??= []; d.students ??= []; d.employers ??= [];
   d.settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
   for (const e of d.employers) e.contacts ??= [];
   for (const st of d.students) {
     st.days ??= [];
+    st.status = LEGACY_STATUS[st.status] ?? (STATUSES.includes(st.status) ? st.status : 'No placement');
     const ini = initialOf(st.lastName);
     if (st.lastName !== ini) { st.lastName = ini; d.meta.truncated = true; }
   }
@@ -278,7 +278,7 @@ function hoursFor(s, today = todayISO()) {
   const prior = +s.priorHours || 0;
   const hpd = +s.hoursPerDay || 0;
   const days = new Set((s.days || []).map(Number));
-  const counting = ['Confirmed', 'Completed'].includes(s.status);
+  const counting = ['Arranged', 'Completed'].includes(s.status);
   const out = { target, prior, expected: prior, finish: null, perWeek: days.size * hpd, complete: prior >= target, endShort: null, ready: false };
   if (!counting || !s.startDate || !days.size || !hpd) return out;
   out.ready = true;
@@ -302,10 +302,10 @@ function hoursFor(s, today = todayISO()) {
 }
 
 function stageOf(s, today = todayISO()) {
-  if (s.status === 'Confirmed' && s.startDate && s.startDate <= today && (!s.endDate || s.endDate >= today)) return 'Attending';
+  if (s.status === 'Arranged' && s.startDate && s.startDate <= today) return 'On placement';
   return s.status;
 }
-const isActive = (s, today = todayISO()) => s.status === 'Confirmed' && s.employerId && s.startDate && (!s.endDate || s.endDate >= addDays(today, -30));
+const isActive = (s, today = todayISO()) => s.status === 'Arranged' && s.employerId && s.startDate && (!s.endDate || s.endDate >= addDays(today, -30));
 
 /* Employer contact schedule: due N months after last contact, or after first active start if never contacted. */
 function contactInfo(e, today = todayISO()) {
@@ -325,8 +325,8 @@ function openApp() {
   $('#lock').hidden = true;
   $('#app').hidden = false;
   $('#s-folder').textContent = dir.name;
-  $('#f-status').innerHTML = '<option value="">All stages</option>' + STAGES.map(s => `<option>${esc(s.key)}</option>`).join('');
-  $('#form-student').status.innerHTML = STATUSES.map(s => `<option>${esc(s)}</option>`).join('');
+  $('#f-status').innerHTML = '<option value="">All stages</option>' + STAGES.map(s => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join('');
+  $('#form-student').status.innerHTML = STATUSES.map(s => `<option value="${esc(s)}">${esc(s === 'No placement' ? 'No placement yet' : s === 'Arranged' ? 'Arranged (On placement once started)' : s)}</option>`).join('');
   setStatus(lastSaved ? 'Saved to folder ' + lastSaved.toLocaleTimeString('en-GB') : 'Unlocked', 'ok');
   resetIdle();
   showView('overview');
@@ -360,11 +360,11 @@ function render() {
 function paint() {
   $$('[data-c]').forEach(el => el.style.setProperty('--c', el.dataset.c));
   $$('[data-pct]').forEach(el => el.style.width = el.dataset.pct + '%');
+  $$('[data-flex]').forEach(el => el.style.flex = el.dataset.flex);
 }
 
 /* ---------- Dashboard ---------- */
 $('#d-class').onchange = render;
-$('#d-sort').onchange = render;
 
 function goStudents(stage = '', classId = $('#d-class').value) {
   $('#f-class').value = classId;
@@ -378,124 +378,138 @@ const isLate = (s, h) => s.status !== 'Completed' && h.ready && (!h.finish || (c
 function renderDashboard() {
   const today = todayISO();
   const c = $('#d-class').value;
-  const list = db.students.filter(s => (!c || s.classId === c) && s.status !== 'Withdrawn');
-  $('#dash-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const all = db.students.filter(s => !c || s.classId === c);
+  const list = all.filter(s => s.status !== 'Withdrawn');
+  $('#dash-date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const targets = [...new Set(list.map(targetFor))];
-  $('#target-label').textContent = targets.length === 1 ? targets[0] : 'target';
+  $('#target-note').textContent = targets.length === 1 ? `· ${targets[0]} hours required` : '';
 
-  const H = new Map(list.map(s => [s.id, hoursFor(s, today)]));
-  const arranged = list.filter(s => ['Confirmed', 'Completed'].includes(s.status));
-  const attending = list.filter(s => stageOf(s, today) === 'Attending');
-  const late = arranged.filter(s => isLate(s, H.get(s.id)));
+  const H = new Map(all.map(s => [s.id, hoursFor(s, today)]));
+  const count = Object.fromEntries(STAGES.map(st => [st.key, 0]));
+  for (const s of all) count[stageOf(s, today)]++;
+  const late = list.filter(s => ['Arranged'].includes(s.status) && isLate(s, H.get(s.id)));
   const contacts = db.employers.map(e => ({ e, i: contactInfo(e, today) }))
     .filter(x => x.i && (!c || x.i.active.some(s => s.classId === c)))
     .sort((a, b) => a.i.due.localeCompare(b.i.due));
-  const due = contacts.filter(x => x.i.overdue || x.i.soon);
+  const due = contacts.filter(x => x.i.overdue);
 
+  // KPI tiles
   const tiles = [
-    ['hours', `${arranged.length}<small> / ${list.length}</small>`, 'Placement arranged', '#2a8a57'],
-    ['attending', attending.length, 'Attending now', '#0f6b3a'],
-    ['board', list.length - arranged.length, 'Not arranged yet', '#d98b00'],
-    ['late', late.length, 'Won\'t meet hours in time', '#b3261e'],
-    ['contacts', due.filter(x => x.i.overdue).length, 'Employer contacts overdue', '#7a55d1'],
+    ['On placement', count['On placement'], 'On placement', COLOUR['On placement']],
+    ['Arranged', count['Arranged'], 'Arranged, not started', COLOUR['Arranged']],
+    ['No placement', count['No placement'], 'No placement yet', COLOUR['No placement']],
+    ['late', late.length, "Won't meet hours in time", '#b3261e'],
+    ['contacts', due.length, 'Employer contacts due', '#c26a1b'],
+    ['', list.length, 'Students' + (c ? ' in ' + className(c) : ''), '#1d2330'],
   ];
   $('#kpis').innerHTML = tiles.map(([k, n, label, col]) =>
-    `<button class="kpi" data-k="${k}" data-c="${col}"><b>${n}</b><span>${esc(label)}</span></button>`).join('');
+    `<button class="kpi" data-k="${esc(k)}" data-c="${col}"><b>${n}</b><span>${esc(label)}</span></button>`).join('');
   $$('#kpis .kpi').forEach(b => b.onclick = () => {
     const k = b.dataset.k;
-    if (k === 'attending') return goStudents('Attending');
-    if (k === 'late') { $('#d-sort').value = 'finish'; render(); }
-    const target = { hours: '#hours-table', late: '#hours-table', board: '#board', contacts: '#contacts-due' }[k];
-    $(target).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (k === 'late' || k === 'contacts') return $('#alerts').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    goStudents(k);
   });
 
-  // Contacts due
-  $('#contacts-due').innerHTML = due.length ? `<table><thead><tr><th>Employer</th><th>Contact</th><th>Last contacted</th><th>Due</th><th></th></tr></thead><tbody>${
-    due.map(({ e, i }) => `<tr><td><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}</button><br><small class="muted">${i.active.map(s => esc(nameOf(s))).join(', ')}</small></td>
-      <td>${esc(e.contact)}${e.phone ? '<br><small>' + esc(e.phone) + '</small>' : ''}</td>
-      <td>${i.last ? esc(fmtDate(i.last, true)) : '<span class="warn">Never</span>'}</td>
-      <td class="${i.overdue ? 'error' : 'warn'}">${i.overdue ? 'Overdue<br>' : ''}${esc(fmtDate(i.due, true))}</td>
-      <td><button data-log="${esc(e.id)}" title="Log a contact with today's date">Contacted today</button></td></tr>`).join('')
-  }</tbody></table>` : `<p class="muted">No employer contacts due in the next 14 days.${contacts.length ? ` Next: ${esc(contacts[0].e.name)} on ${esc(fmtDate(contacts[0].i.due, true))}.` : ''}</p>`;
-  $$('#contacts-due [data-emp]').forEach(b => b.onclick = () => editEmployer(b.dataset.emp));
-  $$('#contacts-due [data-log]').forEach(b => b.onclick = () => {
+  // Placements table: arranged or on placement
+  const rows = list.filter(s => s.status === 'Arranged').sort((a, b) => {
+    const sa = stageOf(a, today), sb = stageOf(b, today);
+    return sa === sb ? sortByName(a, b) : sa === 'On placement' ? -1 : 1;
+  });
+  $('#hours-table').innerHTML = rows.length ? `<table><thead><tr><th>Student</th><th>Employer</th><th>Attends</th><th>Started</th><th>Hours to date</th><th>Last contact</th></tr></thead><tbody>${
+    rows.map(s => {
+      const h = H.get(s.id), e = employer(s.employerId), lc = lastContact(e), ci = contactInfo(e, today);
+      const started = s.startDate > today;
+      const p = Math.min(100, Math.round(h.expected / h.target * 100));
+      const lateRow = isLate(s, h);
+      const finish = !h.ready ? '<span class="warn">Days or hours missing</span>'
+        : h.finish ? (h.finish <= today ? 'Target reached' : `${h.target} by ${esc(fmtDate(h.finish, true))}`)
+        : `<span class="error">${fmtHours(h.endShort ?? 0)} h short at end date</span>`;
+      return `<tr class="click" data-id="${esc(s.id)}">
+        <td>${esc(nameOf(s))}<br><small class="muted">${esc(className(s.classId))}</small></td>
+        <td>${esc(e?.name ?? '—')}${e ? `<br><small class="muted">${esc([e.contact, e.phone].filter(Boolean).join(' · '))}</small>` : ''}</td>
+        <td>${esc(daysText(s)) || '—'}${+s.hoursPerDay ? `<br><small class="muted">${fmtHours(+s.hoursPerDay)} h a day</small>` : ''}</td>
+        <td>${started ? `<span class="muted">Starts ${esc(fmtDate(s.startDate))}</span>` : esc(fmtDate(s.startDate, true)) || '—'}</td>
+        <td class="prog-cell"><b>${fmtHours(h.expected)}</b> <span class="muted">/ ${h.target}</span>${+s.confirmedHours ? ` <small class="muted">(${fmtHours(+s.confirmedHours)} confirmed)</small>` : ''}
+          <div class="prog ${lateRow ? 'late' : ''}"><div data-pct="${p}"></div></div><small class="${lateRow ? 'error' : 'muted'}">${finish}</small></td>
+        <td class="${ci?.overdue ? 'error' : ''}">${lc ? esc(fmtDate(lc)) : (e ? 'Never' : '—')}${ci?.overdue ? '<br><small>Due</small>' : ''}</td>
+      </tr>`;
+    }).join('')}</tbody></table>` : '<p class="muted">No placements arranged yet. Open a student, pick the employer, set the stage to Arranged and fill in start date, days and hours.</p>';
+  $$('#hours-table tr[data-id]').forEach(tr => tr.onclick = () => editStudent(tr.dataset.id));
+
+  // Needs attention: employer contacts first, then student issues
+  const items = [];
+  for (const { e, i } of due) items.push(`<li><button class="link" data-emp="${esc(e.id)}">${esc(e.name)}: contact due${i.last ? ` (last ${esc(fmtDate(i.last, true))})` : ' (never contacted)'}</button>
+      <button class="small-btn" data-log="${esc(e.id)}">Contacted today</button></li>`);
+  const yearAgoISO = addDays(today, -365), soonISO = addDays(today, 14);
+  for (const s of list) {
+    const name = nameOf(s), h = H.get(s.id), deadline = cls(s.classId)?.deadline;
+    const add = t => items.push(`<li><button class="link" data-id="${esc(s.id)}">${esc(name)}: ${esc(t)}</button></li>`);
+    if (s.status === 'Arranged') {
+      if (!s.employerId) add('arranged but no employer set');
+      if (!s.startDate || !s.days?.length || !+s.hoursPerDay) add('start date, days or hours missing');
+      if (!s.parentConsent) add('placement agreement not signed');
+      if (!s.riskAssessment) add('risk assessment not done');
+      const e = employer(s.employerId);
+      if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) add(`${e.name} H&S / insurance check missing or over a year old`);
+      if (h.ready && h.endShort > 0) add(`ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} h short of ${h.target}`);
+      else if (h.ready && deadline && h.finish && h.finish > deadline) add(`reaches ${h.target} h on ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`);
+      if (h.complete) add(`should have reached ${h.target} h. Check timesheets and mark Completed`);
+      if (+s.confirmedHours && h.ready && s.confirmedOn) {
+        const exp = hoursFor(s, s.confirmedOn).expected;
+        if (+s.confirmedHours < exp - 14) add(`${fmtHours(+s.confirmedHours)} h confirmed vs ${fmtHours(exp)} h expected by ${fmtDate(s.confirmedOn)}`);
+      }
+    }
+  }
+  // One line per class for students still without a placement (the board lists them by name)
+  for (const k of (c ? db.classes.filter(x => x.id === c) : db.classes)) {
+    const n = list.filter(s => s.classId === k.id && s.status === 'No placement').length;
+    if (!n || !k.deadline) continue;
+    const weeks = Math.max(0, Math.floor(daysBetween(today, k.deadline) / 7));
+    const perWeek = weeks ? Math.ceil(targetFor({ classId: k.id }) / weeks * 2) / 2 : null;
+    items.push(`<li><button class="link" data-cls="${esc(k.id)}">${esc(k.name)}: ${n} with no placement. ${weeks} weeks to the ${esc(fmtDate(k.deadline, true))} deadline${perWeek ? `, so new placements need about ${fmtHours(perWeek)} h a week` : ''}</button></li>`);
+  }
+  const soonContacts = contacts.filter(x => x.i.soon);
+  if (soonContacts.length) items.push(`<li class="muted">Coming up: ${soonContacts.map(x => `${esc(x.e.name)} ${esc(fmtDate(x.i.due))}`).join(', ')}</li>`);
+  $('#alerts').innerHTML = items.join('') || '<li class="muted">Nothing outstanding.</li>';
+  $$('#alerts [data-id]').forEach(b => b.onclick = () => editStudent(b.dataset.id));
+  $$('#alerts [data-emp]').forEach(b => b.onclick = () => editEmployer(b.dataset.emp));
+  $$('#alerts [data-cls]').forEach(b => b.onclick = () => goStudents('No placement', b.dataset.cls));
+  $$('#alerts [data-log]').forEach(b => b.onclick = () => {
     const note = prompt('Contacted today. Any note? (optional)', '');
     if (note === null) return;
     employer(b.dataset.log).contacts.push({ id: uid(), date: today, note: note.trim() });
     changed();
   });
 
-  // Alerts
-  const alerts = [];
-  const soonISO = addDays(today, 14), yearAgoISO = addDays(today, -365);
-  for (const s of list) {
-    const name = nameOf(s), h = H.get(s.id), deadline = cls(s.classId)?.deadline;
-    if (s.status === 'Confirmed') {
-      if (!s.employerId) alerts.push([s.id, `${name}: confirmed but no employer set`]);
-      if (!s.startDate || !s.days?.length || !+s.hoursPerDay) alerts.push([s.id, `${name}: start date, days or hours missing, so hours can't be worked out`]);
-      if (!s.parentConsent) alerts.push([s.id, `${name}: placement agreement not signed`]);
-      if (!s.riskAssessment) alerts.push([s.id, `${name}: risk assessment not done`]);
-      const e = employer(s.employerId);
-      if (e && (!e.hsChecked || e.hsChecked < yearAgoISO)) alerts.push([s.id, `${name}: ${e.name} H&S / insurance check missing or over a year old`]);
-      if (h.ready && h.endShort > 0) alerts.push([s.id, `${name}: placement ends ${fmtDate(s.endDate, true)}, ${fmtHours(h.endShort)} hours short of ${h.target}`]);
-      else if (h.ready && deadline && h.finish && h.finish > deadline) alerts.push([s.id, `${name}: reaches ${h.target} hours ${fmtDate(h.finish, true)}, after the ${fmtDate(deadline, true)} deadline`]);
-      if (h.complete) alerts.push([s.id, `${name}: expected to have reached ${h.target} hours. Check timesheets and mark Completed`]);
-      if (+s.confirmedHours && h.ready && s.confirmedOn) {
-        const exp = hoursFor(s, s.confirmedOn).expected;
-        if (+s.confirmedHours < exp - 14) alerts.push([s.id, `${name}: ${fmtHours(+s.confirmedHours)} h confirmed vs ${fmtHours(exp)} h expected by ${fmtDate(s.confirmedOn)}`]);
-      }
-    } else if (s.status !== 'Completed') {
-      if (s.startDate && s.startDate <= soonISO) alerts.push([s.id, `${name}: starts ${fmtDate(s.startDate)} but still "${s.status}"`]);
-      else if (deadline && daysBetween(today, deadline) < 180) alerts.push([s.id, `${name}: no placement confirmed, hours due by ${fmtDate(deadline, true)}`]);
-    }
-  }
-  $('#alerts').innerHTML = alerts.length
-    ? alerts.map(([id, t]) => `<li><button class="link" data-id="${esc(id)}">${esc(t)}</button></li>`).join('')
-    : '<li class="muted">Nothing outstanding.</li>';
-  $$('#alerts button').forEach(b => b.onclick = () => editStudent(b.dataset.id));
+  // Progress by class
+  const classes = c ? db.classes.filter(x => x.id === c) : db.classes;
+  $('#class-bars').innerHTML = classes.length ? classes.map(k => {
+    const ss = db.students.filter(s => s.classId === k.id);
+    const cc = {}; for (const s of ss) { const st = stageOf(s, today); cc[st] = (cc[st] || 0) + 1; }
+    const placed = (cc['On placement'] || 0) + (cc['Arranged'] || 0) + (cc['Completed'] || 0);
+    const segs = STAGES.filter(st => cc[st.key]).map(st =>
+      `<div title="${esc(st.label)}: ${cc[st.key]}" data-stage="${esc(st.key)}" data-flex="${cc[st.key]}" data-c="${st.colour}">${cc[st.key]}</div>`).join('');
+    return `<div class="bar-row" data-class="${esc(k.id)}"><span class="label">${esc(k.name)}</span>
+      <div class="bar">${segs}</div><span class="num">${placed}/${ss.length} placed</span></div>`;
+  }).join('') : '<p class="muted">Import students to see progress by class.</p>';
+  $$('#class-bars .bar-row').forEach(row => {
+    row.querySelector('.label').onclick = () => goStudents('', row.dataset.class);
+    row.querySelectorAll('[data-stage]').forEach(seg => seg.onclick = () => goStudents(seg.dataset.stage, row.dataset.class));
+  });
+  $('#legend').innerHTML = STAGES.map(s => `<span><i data-c="${s.colour}"></i>${esc(s.label)}</span>`).join('');
 
-  // Hours table: everyone with a placement arranged
-  const sort = $('#d-sort').value;
-  const rows = arranged.map(s => ({ s, h: H.get(s.id), e: employer(s.employerId) }));
-  const pct = r => r.h.expected / r.h.target;
-  const contactAge = r => { const l = lastContact(r.e); return l ? daysBetween(l, today) : 9999; };
-  rows.sort({
-    name: (a, b) => sortByName(a.s, b.s),
-    hours: (a, b) => pct(a) - pct(b),
-    finish: (a, b) => (b.h.finish || '9999').localeCompare(a.h.finish || '9999'),
-    contact: (a, b) => contactAge(b) - contactAge(a),
-  }[sort]);
-  $('#hours-table').innerHTML = rows.length ? `<table class="hours"><thead><tr><th>Student</th><th>Employer</th><th>Attends</th><th>Started</th>
-    <th>Expected to date</th><th>Reaches target</th><th>Employer last contacted</th></tr></thead><tbody>${
-    rows.map(({ s, h, e }) => {
-      const p = Math.min(100, Math.round(pct({ h }) * 100));
-      const lateRow = isLate(s, h);
-      const ci = contactInfo(e, today), lc = lastContact(e);
-      const finishText = s.status === 'Completed' ? 'Completed' : !h.ready ? '<span class="warn">Pattern missing</span>'
-        : h.finish ? (h.finish <= today ? 'Reached' : esc(fmtDate(h.finish, true))) : `Not by end date<br><small>${fmtHours(h.endShort ?? 0)} h short</small>`;
-      return `<tr class="click" data-id="${esc(s.id)}">
-        <td>${esc(nameOf(s))}<br><small class="muted">${esc(className(s.classId))}</small></td>
-        <td>${esc(e?.name ?? '—')}${e ? `<br><small class="muted">${esc([e.contact, e.phone].filter(Boolean).join(' · '))}</small>` : ''}</td>
-        <td>${esc(daysText(s)) || '—'}${+s.hoursPerDay ? `<br><small class="muted">${fmtHours(+s.hoursPerDay)} h/day · ${fmtHours(h.perWeek)} h/wk</small>` : ''}</td>
-        <td>${esc(fmtDate(s.startDate, true)) || '—'}</td>
-        <td class="prog-cell"><div class="prog ${lateRow ? 'late' : ''}"><div data-pct="${p}"></div></div>
-          <small>${fmtHours(h.expected)} / ${h.target} h${+s.confirmedHours ? ` · ${fmtHours(+s.confirmedHours)} confirmed` : ''}</small></td>
-        <td class="${lateRow ? 'error' : ''}">${finishText}</td>
-        <td class="${ci?.overdue ? 'error' : ''}">${lc ? esc(fmtDate(lc, true)) : (e ? 'Never' : '—')}${ci?.overdue ? '<br><small>Contact due</small>' : ''}</td>
-      </tr>`;
-    }).join('')}</tbody></table>` : '<p class="muted">No placements arranged yet. Set a student\'s stage to Confirmed and fill in the placement details.</p>';
-  $$('#hours-table tr[data-id]').forEach(tr => tr.onclick = () => editStudent(tr.dataset.id));
-
-  // Board: students not yet arranged
-  const pre = ['Not started', 'Searching', 'Employer contacted', 'Awaiting paperwork'];
-  $('#board').innerHTML = STAGES.filter(st => pre.includes(st.key)).map(st => {
-    const ss = list.filter(s => s.status === st.key).sort(sortByName);
-    const showClass = !c && db.classes.length > 1;
-    return `<div class="col" data-c="${st.colour}"><h4><span>${esc(st.key)}</span><span>${ss.length}</span></h4><div class="chips">${
+  // Stage board
+  const showClass = !c && db.classes.length > 1;
+  const shown = STAGES.filter(st => st.key !== 'Withdrawn' || count['Withdrawn']);
+  $('#board').innerHTML = shown.map(st => {
+    const ss = all.filter(s => stageOf(s, today) === st.key).sort(sortByName);
+    return `<div class="col${st.key === 'No placement' ? ' wide' : ''}" data-c="${st.colour}"><h4><span>${esc(st.label)}</span><span>${ss.length}</span></h4><div class="cards">${
       ss.map(s => {
-        const extra = [showClass && className(s.classId), s.employerId && employer(s.employerId)?.name].filter(Boolean).join(' · ');
-        return `<button class="chip" data-id="${esc(s.id)}" title="${esc(nameOf(s) + (extra ? ' · ' + extra : ''))}">${esc(nameOf(s))}${extra ? ` <small>${esc(extra)}</small>` : ''}</button>`;
-      }).join('') || '<span class="muted small">None</span>'}</div></div>`;
+        const h = H.get(s.id), e = employer(s.employerId);
+        const sub = [showClass && className(s.classId), e?.name, st.key === 'On placement' && h.ready && `${fmtHours(h.expected)}/${h.target} h`,
+          st.key === 'Arranged' && s.startDate && `starts ${fmtDate(s.startDate)}`].filter(Boolean).join(' · ');
+        return `<button class="chip" data-id="${esc(s.id)}">${esc(nameOf(s))}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+      }).join('')}</div></div>`;
   }).join('');
   $$('#board .chip').forEach(b => b.onclick = () => editStudent(b.dataset.id));
 }
@@ -548,7 +562,7 @@ function renderStudents() {
     list.map(s => {
       const st = stageOf(s, today), h = hoursFor(s, today);
       return `<tr class="click" data-id="${esc(s.id)}"><td>${esc(nameOf(s))}</td><td>${esc(s.studentNumber)}</td><td>${esc(className(s.classId))}</td>
-      <td><span class="pill" data-c="${COLOUR[st]}">${esc(st)}</span></td><td>${esc(employer(s.employerId)?.name ?? '')}</td>
+      <td><span class="pill" data-c="${COLOUR[st]}">${esc(STAGE_LABEL[st])}</span></td><td>${esc(employer(s.employerId)?.name ?? '')}</td>
       <td>${esc(daysText(s))}</td><td class="num">${h.ready || h.prior ? `${fmtHours(h.expected)} / ${h.target}` : ''}</td>
       <td>${tick(s.riskAssessment)}</td><td>${tick(s.parentConsent)}</td></tr>`;
     }).join('')}</tbody></table><p class="muted">${list.length} shown</p>`;
@@ -578,7 +592,7 @@ function editStudent(id) {
   classOptions(form.classId);
   form.employerId.innerHTML = '<option value="">— none yet —</option>' +
     [...db.employers].sort((a, b) => a.name.localeCompare(b.name)).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
-  const base = existing ?? { status: 'Not started', classId: $('#f-class').value || $('#d-class').value || db.classes[0].id, days: [] };
+  const base = existing ?? { status: 'No placement', classId: $('#f-class').value || $('#d-class').value || db.classes[0].id, days: [] };
   fillForm(form, base);
   for (const d of DAY_KEYS) form['d' + d].checked = (base.days || []).map(Number).includes(d);
   $('[data-title]', form).textContent = existing ? 'Edit student' : 'Add student';
@@ -595,7 +609,7 @@ function editStudent(id) {
     const lb = $('#stu-log');
     if (lb) lb.onclick = () => { e.contacts.push({ id: uid(), date: todayISO(), note: 'Re ' + nameOf(s) }); changed(); preview(); };
     const deadline = cls(s.classId)?.deadline;
-    $('#stu-calc').innerHTML = !['Confirmed', 'Completed'].includes(s.status) ? 'Hours are counted once the stage is Confirmed.'
+    $('#stu-calc').innerHTML = !['Arranged', 'Completed'].includes(s.status) ? 'Hours are counted once the stage is Arranged.'
       : !h.ready ? 'Fill in start date, days and hours per day to work out expected hours.'
       : `<strong>${fmtHours(h.expected)} of ${h.target} hours</strong> expected to date (${fmtHours(h.perWeek)} h a week). ` +
         (h.finish ? `Reaches ${h.target} on <strong>${esc(fmtDate(h.finish, true))}</strong>${deadline && h.finish > deadline ? ` <span class="error">after the ${esc(fmtDate(deadline, true))} deadline</span>` : ''}.`
@@ -729,7 +743,7 @@ $('#btn-import').onclick = () => {
           updated++;
         } else {
           db.students.push({ id: uid(), studentNumber: p.studentNumber, firstName: p.firstName, lastName: p.lastName,
-            collegeEmail: p.collegeEmail, classId, status: 'Not started', days: [], created: new Date().toISOString() });
+            collegeEmail: p.collegeEmail, classId, status: 'No placement', days: [], created: new Date().toISOString() });
           added++;
         }
       }
