@@ -122,11 +122,14 @@
         </form>
       </div>
 
-      <h2>College holidays</h2>
+      <h2>Days off</h2>
       <div class="card">
-        <p class="muted">Days in these ranges don't count towards expected hours, unless a student is marked as attending in holidays. Include half terms and any bank holidays you want skipped.</p>
+        <p>England and Wales bank holidays are skipped automatically. Every other attendance day counts, including college holidays.</p>
+        <p id="bank-holidays" class="muted small"></p>
+        <h3>Other days off (all students)</h3>
+        <p class="muted">Only for days the rules can't predict, such as a one-off extra bank holiday.</p>
         <form id="form-holiday" class="row">
-          <input name="label" placeholder="e.g. Christmas" required>
+          <input name="label" placeholder="e.g. Extra bank holiday" required>
           <label class="inline">From <input type="date" name="start" required></label>
           <label class="inline">To <input type="date" name="end" required></label>
           <button class="primary">Add</button>
@@ -211,7 +214,7 @@
         <label class="check"><input type="checkbox" name="d0"> Sun</label>
       </fieldset>
       <label>Hours per day <input type="number" name="hoursPerDay" min="0" max="12" step="0.25"></label>
-      <label class="check"><input type="checkbox" name="attendsHolidays"> Also attends in college holidays</label>
+      <span></span>
       <label>Hours from earlier placements <input type="number" name="priorHours" min="0" step="0.5"></label>
       <span></span>
       <label>Confirmed hours (timesheets) <input type="number" name="confirmedHours" min="0" step="0.5"></label>

@@ -14,9 +14,9 @@ For each student it records the employer, which days they attend, hours per day 
 
 ## How hours are worked out
 
-Expected hours = hours from earlier placements + (each attendance day from the start date to today × hours per day). Days inside the college holidays listed in Settings are skipped unless the student is marked as attending in holidays. Hours only count once the stage is Arranged. This is an estimate from the pattern, not a timesheet. Put confirmed hours in the student record when you get timesheets and the dashboard flags any that are more than two days behind.
+Expected hours = hours from earlier placements + (each attendance day from the start date to today × hours per day). England and Wales bank holidays are skipped automatically (worked out from the standard rules, checked against GOV.UK for 2021 to 2029). Every other attendance day counts, including college holidays. One-off extra bank holidays can be added in Settings > Other days off. Hours only count once the stage is Arranged. This is an estimate from the pattern, not a timesheet. Put confirmed hours in the student record when you get timesheets and the dashboard flags any that are more than two days behind.
 
-Set in Settings: default hours required (315), contact interval (3 months), college holidays, and per class an hours target (for example 750 for Early Years Educator) and a "hours due by" deadline.
+Set in Settings: default hours required (315), contact interval (3 months), other days off, and per class an hours target (for example 750 for Early Years Educator) and a "hours due by" deadline.
 
 ## How the data is protected
 

@@ -270,7 +270,40 @@ const className = id => cls(id)?.name ?? '—';
 const employer = id => db.employers.find(e => e.id === id);
 const targetFor = s => +(cls(s.classId)?.targetHours) || +db.settings.targetHours || 315;
 const lastContact = e => e?.contacts?.length ? e.contacts.reduce((m, c) => c.date > m ? c.date : m, '') : '';
-const inHoliday = iso => db.settings.holidays.some(h => iso >= h.start && iso <= h.end);
+/* England & Wales bank holidays, worked out from the standard rules (no network needed).
+   One-off extra days (e.g. a coronation) go in Settings > Other days off. */
+function easterSunday(y) {            // Anonymous Gregorian algorithm
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${y}-${pad(month)}-${pad(day)}`;
+}
+const firstMonday = (y, m) => { const d = new Date(y, m - 1, 1, 12); d.setDate(1 + (8 - d.getDay()) % 7); return isoOf(d); };
+const lastMonday = (y, m) => { const d = new Date(y, m, 0, 12); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return isoOf(d); };
+const MOVED = { 2020: { '2020-05-04': '2020-05-08' }, 2022: { '2022-05-30': '2022-06-02' } };   // VE Day 75, Platinum Jubilee
+const EXTRA = { 2022: ['2022-06-03', '2022-09-19'], 2023: ['2023-05-08'] };                 // Jubilee, State Funeral, Coronation
+const bhCache = new Map();
+function bankHolidays(y) {
+  if (bhCache.has(y)) return bhCache.get(y);
+  const days = [];
+  const ny = dateOf(`${y}-01-01`).getDay();
+  days.push(ny === 6 ? `${y}-01-03` : ny === 0 ? `${y}-01-02` : `${y}-01-01`);
+  const easter = easterSunday(y);
+  days.push(addDays(easter, -2), addDays(easter, 1));
+  days.push(firstMonday(y, 5), lastMonday(y, 5), lastMonday(y, 8));
+  const xmas = dateOf(`${y}-12-25`).getDay();
+  if (xmas === 6) days.push(`${y}-12-27`, `${y}-12-28`);       // Sat: Mon + Tue substitutes
+  else if (xmas === 0) days.push(`${y}-12-26`, `${y}-12-27`);  // Sun: Boxing Day Mon, Christmas sub Tue
+  else if (xmas === 5) days.push(`${y}-12-25`, `${y}-12-28`);  // Fri: Boxing Day sub Mon
+  else days.push(`${y}-12-25`, `${y}-12-26`);
+  const moved = MOVED[y] || {};
+  const set = new Set(days.map(d => moved[d] || d).concat(EXTRA[y] || []));
+  bhCache.set(y, set);
+  return set;
+}
+const isBankHoliday = iso => bankHolidays(+iso.slice(0, 4)).has(iso);
+const inHoliday = iso => isBankHoliday(iso) || db.settings.holidays.some(h => iso >= h.start && iso <= h.end);
 
 /* Expected hours to date and projected date the target is reached, from the attendance pattern. */
 function hoursFor(s, today = todayISO()) {
@@ -286,7 +319,7 @@ function hoursFor(s, today = todayISO()) {
   const stop = s.endDate || addDays(s.startDate, 365 * 3);
   if (total >= target) out.finish = s.startDate;
   while (iso <= stop) {
-    if (days.has(dateOf(iso).getDay()) && (s.attendsHolidays || !inHoliday(iso))) {
+    if (days.has(dateOf(iso).getDay()) && !inHoliday(iso)) {
       total += hpd;
       if (!out.finish && total >= target) out.finish = iso;
     }
@@ -836,7 +869,10 @@ function renderSettings() {
   $('#holidays-table').innerHTML = hol.length ? `<table><thead><tr><th>Holiday</th><th>From</th><th>To</th><th class="num">Days</th><th></th></tr></thead><tbody>${
     hol.map(h => `<tr><td>${esc(h.label)}</td><td>${esc(fmtDate(h.start, true))}</td><td>${esc(fmtDate(h.end, true))}</td>
       <td class="num">${daysBetween(h.start, h.end) + 1}</td><td class="num"><button class="danger" data-hdel="${esc(h.id)}">Remove</button></td></tr>`).join('')
-  }</tbody></table>` : '<p class="muted">No holidays added. Expected hours will assume students attend every week.</p>';
+  }</tbody></table>` : '<p class="muted">None added.</p>';
+  const t = todayISO(), y = +t.slice(0, 4);
+  const upcoming = [...bankHolidays(y), ...bankHolidays(y + 1)].filter(d => d >= t).sort().slice(0, 8);
+  $('#bank-holidays').textContent = 'Next bank holidays (skipped automatically): ' + upcoming.map(d => fmtDate(d, true)).join(', ') + '.';
   $$('[data-hdel]').forEach(b => b.onclick = () => { db.settings.holidays = db.settings.holidays.filter(h => h.id !== b.dataset.hdel); changed(); });
 
   const el = $('#classes-table');
