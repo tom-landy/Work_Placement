@@ -5,7 +5,7 @@
   --ok: #059669; --warn: #b45309; --err: #dc2626;
   --brand: linear-gradient(120deg, #312e81, #4338ca);
   --shadow: 0 1px 2px rgba(30, 27, 58, .06), 0 2px 8px rgba(30, 27, 58, .05);
-  font-family: "Segoe UI", system-ui, sans-serif; font-size: 15px; color: var(--ink); background: var(--bg);
+  font-family: "Segoe UI", system-ui, sans-serif; font-size: 17px; color: var(--ink); background: var(--bg);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -58,7 +58,7 @@ fieldset.days legend { font-size: .9rem; color: var(--muted); padding: 0 .3em; }
 
 /* ---------- Lock screen ---------- */
 .lock { min-height: 100vh; display: grid; place-items: center; padding: 1em; background: var(--brand); }
-.lock-card { width: min(440px, 100%); box-shadow: 0 20px 60px rgba(20, 10, 60, .35); border: 0; }
+.lock-card { width: min(500px, 100%); box-shadow: 0 20px 60px rgba(20, 10, 60, .35); border: 0; }
 .lock-card h1 { color: var(--accent-dark); }
 .lock-card form, .lock-card > div { display: flex; flex-direction: column; gap: .8em; }
 
@@ -76,7 +76,7 @@ fieldset.days legend { font-size: .9rem; color: var(--muted); padding: 0 .3em; }
 .status.pending { color: rgba(255, 255, 255, .75); }
 .status.error { color: #fff; background: var(--err); padding: .2em .6em; border-radius: 6px; font-weight: 600; }
 
-main { padding: 1.2em; max-width: 1300px; margin: 0 auto; }
+main { padding: 1.2em; max-width: 1560px; margin: 0 auto; }
 .toolbar { display: flex; gap: .6em; align-items: center; margin-bottom: 1em; flex-wrap: wrap; }
 .toolbar select, .toolbar input { width: auto; }
 .toolbar input[type=search] { min-width: 18em; }
@@ -97,7 +97,7 @@ td.cbar { box-shadow: inset 4px 0 0 var(--cc, transparent); padding-left: 1em; }
 .no { color: #c9c7dd; }
 
 /* ---------- Dialogs and toast ---------- */
-dialog { border: 0; border-radius: 14px; padding: 1.4em; width: min(640px, 95vw); box-shadow: 0 24px 70px rgba(30, 20, 80, .35); }
+dialog { border: 0; border-radius: 14px; padding: 1.4em; width: min(740px, 95vw); box-shadow: 0 24px 70px rgba(30, 20, 80, .35); }
 dialog::backdrop { background: rgba(30, 27, 58, .5); }
 dialog h3 { margin: .4em 0 0; color: var(--accent-dark); }
 dialog .row h2.grow { margin: 0; }
@@ -139,7 +139,7 @@ td.nowrap, .nowrap { white-space: nowrap; }
 .log-scroll { max-height: 26rem; overflow: auto; margin-top: .8rem; }
 .log-scroll thead th { position: sticky; top: 0; z-index: 1; }
 
-dialog.wide { width: min(1150px, 96vw); }
+dialog.wide { width: min(1320px, 96vw); }
 #tracker-table table { font-size: .88rem; }
 #tracker-table select { max-width: 15em; }
 .pill { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
@@ -175,7 +175,7 @@ dialog.wide { width: min(1150px, 96vw); }
 .board-head { margin: 1.4em 0 .6em; }
 .board-head h3 { margin: 0; }
 .board-head .legend { margin: 0; }
-.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .8em; align-items: start; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .8em; align-items: start; }
 .col { border-radius: 12px; padding: .65em; min-height: 5em; border-top: 5px solid var(--c);
   background: #eceef5; }
 .col.wide { grid-column: span 2; }
